@@ -1262,10 +1262,13 @@ Phase 11 evaluates these hooks with one provider/tool-independent, immutable
 engine: `INPUT`, `MODEL_OUTPUT`, `TOOL_INPUT`, and `TOOL_OUTPUT`. The balanced
 platform baseline is code-managed as version 1 and is copied into every agent
 version snapshot alongside ordered custom policy versions. Input evaluation
-runs before memory, knowledge, model calls, or raw persistence; streaming
-output is buffered until it has been evaluated. `REDACT` chains transformed
-values, while `BLOCK` and `REQUIRE_APPROVAL` stop evaluation. Approval remains
-fail-closed as `GUARDRAIL_APPROVAL_REQUIRED` until Phase 14.
+runs before memory, knowledge, model calls, or raw persistence. When output
+guardrails are enabled, streamed output is buffered until it has been evaluated.
+Unguarded, tool-free runs can forward provider deltas as they arrive; tool-enabled
+model iterations remain buffered until the runtime confirms they are a final
+answer rather than a tool proposal. `REDACT` chains transformed values, while
+`BLOCK` and `REQUIRE_APPROVAL` stop evaluation. Approval remains fail-closed as
+`GUARDRAIL_APPROVAL_REQUIRED` until Phase 14.
 
 ---
 

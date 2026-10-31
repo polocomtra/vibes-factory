@@ -196,6 +196,15 @@ class StreamExecution:
             if execution_context is not None:
                 execution_context.increment("agent_runs", limit_name="max_agent_runs")
             stream_request = context.request.model_copy(update={"stream": True})
+            # Output guardrails must see the complete response before any
+            # content is shown to the user. Tool-enabled iterations also need
+            # to be held until we know whether the provider proposed a tool
+            # call. For the simple unguarded, tool-free path, forward provider
+            # deltas as they arrive instead of replaying the finished response.
+            can_forward_deltas = (
+                not request.agent_version.guardrails_enabled
+                and not request.agent_version.tools
+            )
             final_response: ModelResponse | None = None
             final_iteration_text: list[str] = []
             while True:
@@ -244,6 +253,14 @@ class StreamExecution:
                         if event.type == "text_delta":
                             if event.text:
                                 final_iteration_text.append(event.text)
+                                if can_forward_deltas:
+                                    yield RuntimeStreamEvent(
+                                        event="message.delta",
+                                        data={
+                                            "run_id": str(run.id),
+                                            "delta": event.text,
+                                        },
+                                    )
                         elif event.type == "completed":
                             final_response = event.response
                 if final_response is None:
@@ -436,14 +453,15 @@ class StreamExecution:
                     event="guardrail.triggered",
                     data=state.guardrail_events.pop(0),
                 )
-            for index in range(0, len(final_response.content), 512):
-                yield RuntimeStreamEvent(
-                    event="message.delta",
-                    data={
-                        "run_id": str(run.id),
-                        "delta": final_response.content[index : index + 512],
-                    },
-                )
+            if not can_forward_deltas:
+                for index in range(0, len(final_response.content), 512):
+                    yield RuntimeStreamEvent(
+                        event="message.delta",
+                        data={
+                            "run_id": str(run.id),
+                            "delta": final_response.content[index : index + 512],
+                        },
+                    )
 
             usage = tracker.usage()
 

@@ -39,10 +39,13 @@ records with separate purposes.
 ## Entry points and verification
 
 `run()` calls provider `generate()` and may resume a persisted approval batch.
-`stream()` calls provider `stream()`, checks its final response against emitted
-text, buffers output through guardrails, and yields the existing SSE event
-sequence. Both entrypoints use the same context, accounting, guardrail, and tool
-semantics without sharing one transport loop.
+`stream()` calls provider `stream()` and checks its final response against
+emitted text. Unguarded, tool-free requests forward provider text deltas as they
+arrive. Requests with output guardrails enabled keep buffering until the output
+has been evaluated, and tool-enabled requests buffer each model iteration until
+the runtime knows whether it is the final answer or a tool proposal. Both
+entrypoints use the same context, accounting, guardrail, and tool semantics
+without sharing one transport loop.
 
 Run unit and API tests with `pytest`, plus `ruff check apps/api tests` and
 `mypy apps/api/app`. Runtime persistence integration tests use a migrated,
