@@ -1,6 +1,7 @@
 """Local PostgreSQL leased-queue worker for ingestion and memory extraction."""
 
 import asyncio
+import hashlib
 import os
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .app.approvals.service import expire_approvals
 from .app.approvals.worker import process_approval_resume
+from .app.attachments.processing import process_attachment_async
 from .app.config import get_settings
 from .app.db import SessionFactory, dispose_engine
 from .app.evaluations.worker import process_evaluation_batch
@@ -42,6 +44,8 @@ from .app.models import (
     PlanTaskStatus,
     Run,
     RunStatus,
+    Session,
+    SessionAttachment,
     Span,
     SpanStatus,
     SpanType,
@@ -492,6 +496,252 @@ async def process_cleanup(job: Job, worker_id: str) -> None:
     )
 
 
+async def process_attachment_job(job: Job, worker_id: str) -> None:
+    """Process a private attachment and fence the result by the current lease."""
+    heartbeat = asyncio.create_task(renew_lease(job.id, worker_id))
+    try:
+        async with SessionFactory() as session:
+            current_job = await session.scalar(
+                select(Job)
+                .where(Job.id == job.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if (
+                current_job is None
+                or current_job.status != JobStatus.RUNNING
+                or current_job.lease_owner != worker_id
+                or current_job.lease_expires_at is None
+                or current_job.lease_expires_at <= datetime.now(UTC)
+            ):
+                return
+            attachment = await session.scalar(
+                select(SessionAttachment)
+                .where(SessionAttachment.id == job.resource_id)
+                .with_for_update()
+            )
+            if (
+                attachment is None
+                or attachment.workspace_id != job.workspace_id
+                or attachment.status == DocumentStatus.DELETED
+            ):
+                current_job.status = JobStatus.COMPLETED
+                current_job.result = {"skipped": "attachment_missing"}
+                current_job.lease_owner = None
+                current_job.lease_expires_at = None
+                await session.commit()
+                return
+            if current_job.attempt_count > current_job.max_attempts:
+                raise RuntimeError("Attachment processing attempts exhausted")
+            attachment.status = DocumentStatus.PROCESSING
+            await session.commit()
+            store = blob_store_for_settings(get_settings())
+            try:
+                data = await store.get(attachment.storage_uri)
+                if hashlib.sha256(data).hexdigest() != attachment.checksum_sha256:
+                    raise DocumentParseError(
+                        "DOCUMENT_INTEGRITY_FAILED", "The stored file is unavailable."
+                    )
+                processed = await process_attachment_async(
+                    attachment.filename, attachment.mime_type, data
+                )
+                processed_content = processed.content
+                digest = hashlib.sha256(processed_content).hexdigest()
+                error = None
+            except DocumentParseError as exc:
+                error = exc
+                processed_content = None
+                digest = None
+            # The worker may have lost its lease while processing. Never let a
+            # stale attempt change the attachment or complete the new owner's job.
+            current_job = await session.scalar(
+                select(Job)
+                .where(Job.id == job.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if (
+                current_job is None
+                or current_job.status != JobStatus.RUNNING
+                or current_job.lease_owner != worker_id
+                or current_job.lease_expires_at is None
+                or current_job.lease_expires_at <= datetime.now(UTC)
+            ):
+                await session.rollback()
+                return
+            attachment = await session.scalar(
+                select(SessionAttachment)
+                .where(SessionAttachment.id == job.resource_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if attachment is None:
+                await session.rollback()
+                return
+            if attachment.status == DocumentStatus.DELETED:
+                current_job.status = JobStatus.COMPLETED
+                current_job.lease_owner = None
+                current_job.lease_expires_at = None
+                await session.commit()
+                return
+            uri = (
+                await store.put(
+                    f"attachments/{attachment.id}/processed/{digest}",
+                    processed_content,
+                )
+                if processed_content is not None and digest is not None
+                else None
+            )
+            attachment.status = DocumentStatus.FAILED if error else DocumentStatus.READY
+            attachment.processed_uri = uri
+            attachment.processed_sha256 = digest
+            attachment.error_code = error.code if error else None
+            attachment.error_message = error.message if error else None
+            current_job.status = JobStatus.COMPLETED
+            current_job.result = {"status": attachment.status.value}
+            current_job.lease_owner = None
+            current_job.lease_expires_at = None
+            await session.commit()
+    except Exception:
+        # Storage/worker failures are retryable, but must not leave a file in
+        # PROCESSING forever. Never log exception text containing private URIs.
+        logger.warning("attachment_processing_attempt_failed", job_id=str(job.id))
+        await retry_or_fail_attachment_job(job.id, worker_id)
+    finally:
+        heartbeat.cancel()
+        with suppress(asyncio.CancelledError):
+            await heartbeat
+
+
+async def retry_or_fail_attachment_job(job_id: UUID, worker_id: str) -> None:
+    """Bound infrastructure retries and reject writes from an expired owner."""
+    async with SessionFactory() as session:
+        job = await session.scalar(
+            select(Job).where(Job.id == job_id).with_for_update()
+        )
+        if (
+            job is None
+            or job.status != JobStatus.RUNNING
+            or job.lease_owner != worker_id
+            or job.lease_expires_at is None
+            or job.lease_expires_at <= datetime.now(UTC)
+        ):
+            return
+        attachment = await session.scalar(
+            select(SessionAttachment)
+            .where(
+                SessionAttachment.id == job.resource_id,
+                SessionAttachment.workspace_id == job.workspace_id,
+            )
+            .with_for_update()
+        )
+        if attachment is None or attachment.status == DocumentStatus.DELETED:
+            job.status = JobStatus.COMPLETED
+        elif job.attempt_count >= job.max_attempts:
+            job.status = JobStatus.FAILED
+            attachment.status = DocumentStatus.FAILED
+            attachment.error_code = "ATTACHMENT_PROCESSING_FAILED"
+            attachment.error_message = "File processing failed. Retry the file."
+            job.error = {"code": attachment.error_code}
+        else:
+            job.status = JobStatus.QUEUED
+            job.available_at = datetime.now(UTC) + timedelta(
+                seconds=min(60, 2 ** min(job.attempt_count, 6))
+            )
+            attachment.status = DocumentStatus.UPLOADED
+        job.lease_owner = None
+        job.lease_expires_at = None
+        await session.commit()
+
+
+async def process_attachment_cleanup(job: Job, worker_id: str) -> None:
+    async with SessionFactory() as session:
+        current_job = await session.scalar(
+            select(Job).where(Job.id == job.id).with_for_update()
+        )
+        if current_job is None or current_job.lease_owner != worker_id:
+            return
+        pending = await session.scalar(
+            select(Job.id).where(
+                Job.job_type == JobType.ATTACHMENT_PROCESSING,
+                Job.resource_id == job.resource_id,
+                Job.status.in_((JobStatus.QUEUED, JobStatus.RUNNING)),
+            )
+        )
+        if pending is not None:
+            current_job.status = JobStatus.QUEUED
+            current_job.available_at = datetime.now(UTC) + timedelta(seconds=5)
+            current_job.lease_owner = None
+            current_job.lease_expires_at = None
+            await session.commit()
+            return
+        attachment = await session.get(SessionAttachment, job.resource_id)
+        if attachment and attachment.status == DocumentStatus.DELETED:
+            store = blob_store_for_settings(get_settings())
+            await store.delete(attachment.storage_uri)
+            if attachment.processed_uri:
+                await store.delete(attachment.processed_uri)
+        current_job.status = JobStatus.COMPLETED
+        current_job.lease_owner = None
+        current_job.lease_expires_at = None
+        await session.commit()
+
+
+async def sweep_abandoned_attachments(session: AsyncSession) -> int:
+    """Queue private blob cleanup for pending uploads older than 24 hours."""
+    cutoff = datetime.now(UTC) - timedelta(hours=24)
+    candidate_ids = list(
+        (
+            await session.scalars(
+                select(SessionAttachment.id)
+                .where(
+                    SessionAttachment.created_at < cutoff,
+                    SessionAttachment.message_id.is_(None),
+                    SessionAttachment.status != DocumentStatus.DELETED,
+                )
+                .order_by(SessionAttachment.created_at)
+                .limit(100)
+            )
+        ).all()
+    )
+    queued = 0
+    for attachment_id in candidate_ids:
+        candidate = await session.get(SessionAttachment, attachment_id)
+        if candidate is None:
+            continue
+        # Serialize expiration with run binding under the owning session lock.
+        await session.scalar(
+            select(Session).where(Session.id == candidate.session_id).with_for_update()
+        )
+        attachment = await session.scalar(
+            select(SessionAttachment)
+            .where(SessionAttachment.id == attachment_id)
+            .with_for_update()
+        )
+        if (
+            attachment is None
+            or attachment.message_id is not None
+            or attachment.status == DocumentStatus.DELETED
+            or attachment.created_at >= cutoff
+        ):
+            continue
+        attachment.status = DocumentStatus.DELETED
+        session.add(
+            Job(
+                workspace_id=attachment.workspace_id,
+                job_type=JobType.ATTACHMENT_CLEANUP,
+                status=JobStatus.QUEUED,
+                resource_type="attachment",
+                resource_id=attachment.id,
+                generation=1,
+                payload={},
+            )
+        )
+        queued += 1
+    await session.commit()
+    return queued
+
+
 async def process_memory_extraction(job: Job, worker_id: str) -> None:
     """Extract durable facts after a completed run without changing run state."""
 
@@ -921,6 +1171,7 @@ async def run_worker() -> None:
     )
     last_idle_log = monotonic()
     last_approval_sweep = monotonic()
+    last_attachment_sweep = monotonic()
     try:
         while True:
             if (
@@ -930,6 +1181,10 @@ async def run_worker() -> None:
                 async with SessionFactory() as sweep_session:
                     await expire_approvals(sweep_session)
                 last_approval_sweep = monotonic()
+            if monotonic() - last_attachment_sweep >= 300:
+                async with SessionFactory() as sweep_session:
+                    await sweep_abandoned_attachments(sweep_session)
+                last_attachment_sweep = monotonic()
             job = await claim_job(worker_id)
             if job is None:
                 if monotonic() - last_idle_log >= 30:
@@ -941,6 +1196,10 @@ async def run_worker() -> None:
             try:
                 if job.job_type == JobType.DOCUMENT_INGESTION:
                     await process_ingestion(job, worker_id)
+                elif job.job_type == JobType.ATTACHMENT_PROCESSING:
+                    await process_attachment_job(job, worker_id)
+                elif job.job_type == JobType.ATTACHMENT_CLEANUP:
+                    await process_attachment_cleanup(job, worker_id)
                 elif job.job_type == JobType.DOCUMENT_CLEANUP:
                     await process_cleanup(job, worker_id)
                 elif job.job_type == JobType.MEMORY_EXTRACTION:

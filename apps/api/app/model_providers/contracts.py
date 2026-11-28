@@ -26,6 +26,17 @@ class ModelToolCall(BaseModel):
     arguments: dict[str, object]
 
 
+class ModelImage(BaseModel):
+    """In-memory image input; raw bytes are excluded from serialized state."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mime_type: Literal["image/png", "image/jpeg"]
+    data: bytes = Field(repr=False, exclude=True)
+    width: int = Field(ge=1, le=2048)
+    height: int = Field(ge=1, le=2048)
+
+
 class ModelMessage(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -34,6 +45,8 @@ class ModelMessage(BaseModel):
     tool_calls: tuple[ModelToolCall, ...] = ()
     tool_call_id: str | None = None
     name: str | None = None
+    images: tuple[ModelImage, ...] = ()
+    attachment_context: bool = False
 
 
 class ModelRequest(BaseModel):

@@ -21,7 +21,12 @@ def _safe_model_input(model_request: ModelRequest) -> dict[str, object]:
         "provider": model_request.provider,
         "model": model_request.model,
         "system_instruction": model_request.system_instruction,
-        "messages": [message.model_dump() for message in model_request.messages],
+        "messages": [
+            {**message.model_dump(), "content": "[ATTACHMENT CONTENT REDACTED]"}
+            if message.attachment_context
+            else message.model_dump()
+            for message in model_request.messages
+        ],
         "temperature": model_request.temperature,
         "max_output_tokens": model_request.max_output_tokens,
         "stream": model_request.stream,

@@ -165,6 +165,14 @@ def _generate_contents(request: ModelRequest) -> list[dict[str, Any]]:
         parts: list[dict[str, Any]] = []
         if message.content:
             parts.append({"text": message.content})
+        if message.images and message.role != "user":
+            raise ProviderError(
+                "MODEL_REQUEST_INVALID", "Images require a user message."
+            )
+        parts.extend(
+            {"inline_data": {"mime_type": image.mime_type, "data": image.data}}
+            for image in message.images
+        )
         parts.extend(
             {"function_call": {"name": call.name, "args": call.arguments}}
             for call in message.tool_calls

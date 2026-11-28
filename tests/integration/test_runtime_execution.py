@@ -104,7 +104,11 @@ async def runtime_request(session: AsyncSession) -> AgentRunRequest:
         user_id=user_id,
         title="Runtime test",
     )
-    session.add_all([user, workspace, agent, version, conversation])
+    session.add(user)
+    await session.flush()
+    session.add(workspace)
+    await session.flush()
+    session.add_all([agent, version, conversation])
     await session.commit()
     return AgentRunRequest(
         workspace_id=workspace_id,

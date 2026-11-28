@@ -18,6 +18,7 @@ class RunCreateRequest(BaseModel):
     session_id: UUID
     agent_version_id: UUID
     execution_mode: Literal["sync", "async"] = "sync"
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
 
 class RunErrorResponse(BaseModel):

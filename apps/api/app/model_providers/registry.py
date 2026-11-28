@@ -124,6 +124,12 @@ class ModelProviderRegistry:
             # Custom models are deliberately accepted by test connection only.
             return
         capabilities = definition.capabilities
+        if any(message.images for message in request.messages) and not capabilities.get(
+            "vision", False
+        ):
+            raise ProviderError(
+                "MODEL_CAPABILITY_UNSUPPORTED", "This model does not support images."
+            )
         if request.stream and not capabilities.get("streaming", False):
             raise ProviderError(
                 "MODEL_CAPABILITY_UNSUPPORTED",

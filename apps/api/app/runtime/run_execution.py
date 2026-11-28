@@ -66,6 +66,10 @@ class RunExecution:
         retrieval_span: Span | None = None
         _memory_span: Span | None = None
         try:
+            if request.resume_run_id is not None and request.attachments:
+                request = await self.runtime._resolve_input_attachments(
+                    request, run, trace, root_span, state
+                )
             if request.resume_run_id is None:
                 request = await self.runtime._apply_input_guardrail(
                     request, run, root_span, user_message, trace, state

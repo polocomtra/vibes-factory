@@ -18,7 +18,7 @@ export type Message = {
   token_count: number | null;
   created_at: string;
 };
-export type Citation = { marker: string; chunk_id: string | null; document_id: string | null; knowledge_base_id: string | null; source_name: string; page: number | null; section: string | null; score: number | null; generation: number | null; excerpt: string; artifact_id?: string | null; source_url?: string | null };
+export type Citation = { marker: string; chunk_id: string | null; document_id: string | null; knowledge_base_id: string | null; source_name: string; page: number | null; section: string | null; score: number | null; generation: number | null; excerpt: string; artifact_id?: string | null; attachment_id?: string | null; source_url?: string | null };
 export type ArtifactContent = {
   artifact_id: string;
   offset: number;
@@ -301,6 +301,7 @@ export async function createAsyncRun(
   text: string,
   idempotencyKey: string,
   signal?: AbortSignal,
+  attachmentIds: string[] = [],
 ): Promise<Run> {
   const response = await apiFetch(`/v1/agents/${agentId}/runs`, {
     method: "POST",
@@ -311,6 +312,7 @@ export async function createAsyncRun(
       session_id: sessionId,
       agent_version_id: agentVersionId,
       execution_mode: "async",
+      attachment_ids: attachmentIds,
     }),
   });
   await assertOk(response);
@@ -368,11 +370,12 @@ export async function* createRunStream(
   agentVersionId: string,
   text: string,
   signal?: AbortSignal,
+  attachmentIds: string[] = [],
 ): AsyncGenerator<RunStreamEvent> {
   const response = await apiFetch(`/v1/agents/${agentId}/runs:stream`, {
     method: "POST",
     headers: { Accept: "text/event-stream" },
-    body: JSON.stringify({ input: { type: "text", text }, session_id: sessionId, agent_version_id: agentVersionId }),
+    body: JSON.stringify({ input: { type: "text", text }, session_id: sessionId, agent_version_id: agentVersionId, attachment_ids: attachmentIds }),
     signal,
   });
   await assertOk(response);

@@ -1,5 +1,44 @@
 # VibesFactory — API Specification
 
+## Playground session attachments
+
+Authenticated users may manage files at
+`/v1/sessions/{session_id}/attachments`. Multipart `POST` requires
+`Idempotency-Key` and returns `202` with safe metadata. `GET` lists paginated
+metadata, `GET /{attachment_id}` returns status, and `GET
+/{attachment_id}/content` streams the authorized original. For READY images,
+`?preview=true` returns a normalized, metadata-stripped preview. `PATCH` with
+`{"included_in_context":false}` detaches a submitted file for later Runs;
+`DELETE` removes an unsubmitted upload. `POST /{attachment_id}/retry` retries
+failed processing.
+
+Upload authorization runs before reading multipart bodies. The multipart stream
+is bounded to the larger configured per-file limit plus 64 KiB of framing;
+the actual file retains its document/image-specific limit. Each request accepts
+one file part and no extra fields. Pending files per session are capped at the
+configured per-message count. Collection responses include
+`limits: {"max_message_count": 5}` (the configured value) for console validation.
+
+Agent run requests accept optional `attachment_ids` (up to five newly selected
+READY files). Previously submitted files still active in the session are
+included automatically. A session-scoped attachment manifest is frozen to
+each Run and message. Removing a submitted file affects subsequent Runs and
+retains the historical message and original. All routes require session
+ownership and current workspace access; blob paths are never returned.
+
+Accepted file types are PDF, TXT, Markdown, CSV, DOCX, PNG and JPEG. Default
+limits: 5 new files per message, 10 active files per session, 20 MiB per
+document, 10 MiB per image, 100 MiB retained uploads per session and 32,000
+estimated attachment-text tokens per model request. PDF parsing is limited to
+500 pages; DOCX expanded content to 100 MiB; images to 20 megapixels. Oversize
+or unsupported model context returns a normalized error rather than
+truncating file content.
+
+Transient processing/storage failures are retried with backoff up to the job's
+attempt limit; exhaustion marks the pending attachment FAILED so it can be
+retried explicitly. Missing original or processed content returns the normalized
+`ATTACHMENT_CONTENT_UNAVAILABLE` error rather than a filesystem/storage error.
+
 ## Phase 12/13 runtime additions
 
 `GET /v1/runs/{run_id}/children?limit=50&cursor=...` returns direct child runs

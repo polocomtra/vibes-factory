@@ -39,7 +39,7 @@ from ..runtime.errors import RuntimeExecutionError
 from ..runtime.plan_store import AgentPlanStore
 from ..runtime.service import AgentRuntime
 from ..workspaces.authorization import require_workspace_access
-from .async_execution import enqueue_agent_run
+from .async_execution import enqueue_agent_run, payload_fingerprint
 from .request_builder import (
     build_runtime_request as _build_runtime_request,
 )
@@ -200,6 +200,39 @@ async def create_run(
     session: AsyncSession = Depends(get_session),
 ) -> RunResponse:
     try:
+        if (
+            payload.execution_mode == "async"
+            and idempotency_key
+            and payload.attachment_ids
+        ):
+            import hashlib
+
+            from ..models import Session
+            from .request_builder import load_owned_session
+
+            conversation = await load_owned_session(
+                session, agent, payload.session_id, user
+            )
+            await session.scalar(
+                select(Session).where(Session.id == conversation.id).with_for_update()
+            )
+            existing = await session.scalar(
+                select(Run).where(
+                    Run.session_id == conversation.id,
+                    Run.idempotency_key_hash
+                    == hashlib.sha256(idempotency_key.encode()).hexdigest(),
+                )
+            )
+            if existing is not None:
+                if existing.request_fingerprint != payload_fingerprint(payload):
+                    raise RuntimeExecutionError(
+                        "IDEMPOTENCY_KEY_CONFLICT",
+                        "This idempotency key was already used with "
+                        "a different request.",
+                        status_code=409,
+                    )
+                response.status_code = 202
+                return _run_response(existing)
         request = await _build_runtime_request(payload, agent, user, session)
         if payload.execution_mode == "async":
             if not get_settings().enable_async_agent_runs:
@@ -263,13 +296,13 @@ async def stream_run(
 ) -> StreamingResponse:
     """Stream an authenticated run without bypassing runtime persistence."""
 
-    request = await _build_runtime_request(payload, agent, user, session)
-    runtime = AgentRuntime(
-        session,
-        ModelProviderRegistry.from_settings(get_settings()),
-    )
-    stream_iterator = runtime.stream(request)
     try:
+        request = await _build_runtime_request(payload, agent, user, session)
+        runtime = AgentRuntime(
+            session,
+            ModelProviderRegistry.from_settings(get_settings()),
+        )
+        stream_iterator = runtime.stream(request)
         first_event = await anext(stream_iterator)
     except RuntimeExecutionError as error:
         raise HTTPException(

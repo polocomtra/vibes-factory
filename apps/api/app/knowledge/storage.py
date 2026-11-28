@@ -67,11 +67,21 @@ class GCSBlobStore(BlobStore):
 
     async def get(self, uri: str) -> bytes:
         key = uri.split("/", 3)[-1]
-        return await asyncio.to_thread(self._bucket.blob(key).download_as_bytes)
+        from google.api_core.exceptions import NotFound
+
+        try:
+            return await asyncio.to_thread(self._bucket.blob(key).download_as_bytes)
+        except NotFound:
+            raise FileNotFoundError("The stored object is unavailable.") from None
 
     async def delete(self, uri: str) -> None:
         key = uri.split("/", 3)[-1]
-        await asyncio.to_thread(self._bucket.blob(key).delete)
+        from google.api_core.exceptions import NotFound
+
+        try:
+            await asyncio.to_thread(self._bucket.blob(key).delete)
+        except NotFound:
+            return
 
 
 def document_blob_key(document_id: UUID, filename: str) -> str:

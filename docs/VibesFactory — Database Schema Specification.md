@@ -1,5 +1,16 @@
 # VibesFactory — Database Schema Specification
 
+## Session attachment persistence
+
+Migration `0026_session_attachments` creates `session_attachments` and
+`run_attachments`. The first table records session/workspace/user ownership,
+safe filename and MIME type, original and processed hashes, private storage
+references, parser version, upload/processing state, message binding and
+detachment time. The second freezes the hashes of the exact original and
+processed source used by each Run. Processing and deferred deletion use the
+existing leased `jobs` queue. BlobStore URIs are private persistence data and
+must not appear in API responses or ordinary tracing.
+
 ## Phase 12/13 persistence record
 
 No new tables are required for the unified workflow/multi-agent execution

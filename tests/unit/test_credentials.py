@@ -27,6 +27,19 @@ def test_aes_gcm_round_trip_and_random_nonce() -> None:
     assert b"secret-value" not in first
 
 
+def test_cipher_decrypts_credentials_written_before_security_upgrade() -> None:
+    # Synthetic key and ciphertext produced by cryptography 45.0.7. Preserve
+    # the v1 nonce + AES-GCM format when updating the encryption dependency.
+    cipher = CredentialCipher(bytes(range(32)))
+    legacy = bytes.fromhex(
+        "000102030405060708090a0b3c20b76bacbaa97ef463ada9dd8c1f0c"
+        "e0afaa46950d36194f4a91ea760c6e907c4ccec4648c6919e93e2e4bbcd107e881"
+    )
+    assert cipher.decrypt(legacy, key_version="v1") == {
+        "api_key": "legacy-review-token"
+    }
+
+
 def test_cipher_rejects_invalid_key_and_ciphertext() -> None:
     with pytest.raises(CredentialCryptoError):
         CredentialCipher.from_secret(SecretStr("not-base64"))

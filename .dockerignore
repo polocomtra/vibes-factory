@@ -24,3 +24,6 @@ __pycache__
 !**/.env.example
 data
 .env.compose
+tmp
+output
+.playwright-mcp

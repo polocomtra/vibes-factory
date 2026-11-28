@@ -4,6 +4,8 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
+
 from apps.api.app.agents.catalog import find_model
 from apps.api.app.agents.schemas import (
     AgentCreateRequest,
@@ -14,7 +16,6 @@ from apps.api.app.agents.schemas import (
 from apps.api.app.agents.service import build_snapshot, validate_draft
 from apps.api.app.agents.templates import materialize_template
 from apps.api.app.models import AgentDraft
-from pydantic import ValidationError
 
 
 def valid_create_payload() -> AgentCreateRequest:

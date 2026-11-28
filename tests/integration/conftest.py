@@ -8,6 +8,7 @@ import pytest_asyncio
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from apps.api.app.db import Base
 
@@ -27,7 +28,8 @@ async def runtime_test_session_factory() -> AsyncIterator[
             "Runtime integration tests require a database ending in _test."
         )
 
-    engine = create_async_engine(database_url, pool_pre_ping=True)
+    # Tests run in separate event loops; never reuse asyncpg connections across them.
+    engine = create_async_engine(database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         yield factory

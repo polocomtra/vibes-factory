@@ -293,6 +293,9 @@ class AgentRuntime:
         trace: Trace,
         state: RunState,
     ) -> AgentRunRequest:
+        request = await self._resolve_input_attachments(
+            request, run, trace, root_span, state
+        )
         evaluation = await self._evaluate_guardrail(
             request,
             run,
@@ -317,6 +320,10 @@ class AgentRuntime:
         text = str(evaluation.value)
         request = request.model_copy(update={"input": TextInput(text=text)})
         safe_input = request.input.model_dump()
+        if request.attachments:
+            safe_input["attachment_ids"] = [
+                str(ref.id) for ref in request.attachments if ref.newly_attached
+            ]
         run.input = safe_input
         run.metadata_json = {
             **run.metadata_json,
@@ -333,6 +340,80 @@ class AgentRuntime:
         user_message.token_count = max(1, (len(text) + 3) // 4)
         await self.session.commit()
         return request
+
+    async def _resolve_input_attachments(
+        self,
+        request: AgentRunRequest,
+        run: Run,
+        trace: Trace,
+        root_span: Span,
+        state: RunState,
+    ) -> AgentRunRequest:
+        if not request.attachments:
+            return request
+        from ..attachments.runtime import resolve_manifest
+        from ..attachments.service import AttachmentError
+        from ..knowledge.storage import blob_store_for_settings
+        from ..model_providers.catalog import find_model
+
+        if any(item.mime_type.startswith("image/") for item in request.attachments):
+            provider = request.agent_version.model_provider.lower()
+            definition = find_model(provider, request.agent_version.model_name)
+            capabilities = request.agent_version.model_options.get("capabilities")
+            vision = (
+                capabilities.get("vision")
+                if isinstance(capabilities, dict)
+                else (definition.capabilities.get("vision") if definition else None)
+            )
+            if (
+                provider not in {"openai", "azure_openai", "google"}
+                or vision is not True
+            ):
+                raise RuntimeExecutionError(
+                    "MODEL_CAPABILITY_UNSUPPORTED",
+                    "The selected model does not have confirmed image support.",
+                    status_code=422,
+                )
+
+        async def guard_text(text: str) -> str:
+            result = await self._evaluate_guardrail(
+                request, run, trace, root_span, GuardrailHook.INPUT, text, state=state
+            )
+            if result.decision == GuardrailDecision.BLOCK:
+                raise RuntimeExecutionError(
+                    "GUARDRAIL_BLOCKED",
+                    "An attachment was blocked by a guardrail.",
+                    status_code=422,
+                )
+            if result.decision == GuardrailDecision.REQUIRE_APPROVAL:
+                raise RuntimeExecutionError(
+                    "GUARDRAIL_APPROVAL_REQUIRED",
+                    "An attachment requires approval before it can be processed.",
+                    status_code=422,
+                )
+            return str(result.value)
+
+        try:
+            context = await resolve_manifest(
+                self.session,
+                blob_store_for_settings(get_settings()),
+                get_settings(),
+                request.workspace_id,
+                request.session.id,
+                request.attachments,
+                guard_text,
+            )
+        except AttachmentError as error:
+            raise RuntimeExecutionError(
+                error.code, error.message, status_code=error.status_code
+            ) from error
+        return request.model_copy(
+            update={
+                "attachment_text": context.text,
+                "attachment_images": context.images,
+                "attachment_sources": context.sources,
+            }
+        )
 
     async def run(
         self,

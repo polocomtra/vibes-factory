@@ -29,6 +29,7 @@ from ..runtime.budget import ExecutionContext
 from ..runtime.contracts import AgentRunRequest
 from ..runtime.errors import RuntimeExecutionError
 from ..runtime.service import AgentRuntime
+from .schemas import RunCreateRequest
 
 
 def _hash(value: str) -> str:
@@ -40,6 +41,17 @@ def request_fingerprint(request: AgentRunRequest) -> str:
         {
             "agent_version_id": str(request.agent_version.id),
             "input": request.input.model_dump(mode="json"),
+            **(
+                {
+                    "attachment_ids": sorted(
+                        str(item.id)
+                        for item in request.attachments
+                        if item.newly_attached
+                    )
+                }
+                if any(item.newly_attached for item in request.attachments)
+                else {}
+            ),
             "execution_mode": "async",
         },
         sort_keys=True,
@@ -47,6 +59,19 @@ def request_fingerprint(request: AgentRunRequest) -> str:
         ensure_ascii=False,
     )
     return _hash(canonical)
+
+
+def payload_fingerprint(payload: RunCreateRequest) -> str:
+    data: dict[str, object] = {
+        "agent_version_id": str(payload.agent_version_id),
+        "input": payload.input.model_dump(mode="json"),
+        "execution_mode": "async",
+    }
+    if payload.attachment_ids:
+        data["attachment_ids"] = sorted(str(item) for item in payload.attachment_ids)
+    return _hash(
+        json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    )
 
 
 async def enqueue_agent_run(

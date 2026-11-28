@@ -39,7 +39,9 @@ import remarkGfm from "remark-gfm";
 
 import { AppShell } from "../../../../components/app-shell";
 import { ApprovalDecisionCard } from "../../../../components/approval-decision-card";
+import { AttachmentControls, AttachmentStatus, MessageAttachments, usePlaygroundAttachments } from "../../../../components/playground-attachments";
 import { PrimarySelect } from "../../../../components/primary-select";
+import { PrimaryTextArea } from "../../../../components/primary-text-field";
 import { fetchApprovals } from "../../../../lib/approvals";
 import {
     cancelRun,
@@ -587,13 +589,16 @@ function ResearchSourceCard({
 
     return (
         <article className="source-card">
-            <span className="source-marker" aria-hidden="true">{citation.marker}</span>
+            <span className={`source-marker${citation.attachment_id ? " attachment-source-marker" : ""}`} aria-hidden="true">
+                {citation.attachment_id ? <FileText size={14} /> : citation.marker}
+            </span>
             <span className="source-card-content">
                 <strong>
                     {citation.source_name}
                     {citation.page ? ` · p.${citation.page}` : ""}
                 </strong>
                 <small>{citation.excerpt}</small>
+                {citation.attachment_id ? <small>Attached file</small> : null}
                 {citation.score !== null && citation.score !== undefined ? (
                     <small>
                         Score {citation.score.toFixed(3)}
@@ -963,11 +968,13 @@ function PlaygroundMessage({
     agentName,
     tools = [],
     fallbackCitations = [],
+    attachments = [],
 }: {
     message: Message;
     agentName: string;
     tools?: ToolCallRecord[];
     fallbackCitations?: Citation[];
+    attachments?: import("../../../../lib/attachments").Attachment[];
 }) {
     const content = textOf(message);
     const [expandedOutputOpen, setExpandedOutputOpen] = useState(false);
@@ -1039,7 +1046,7 @@ function PlaygroundMessage({
     );
     const messageCitations = citationsOf(message);
     const researchCitations = messageCitations.filter(
-        (citation) => Boolean(citation.artifact_id),
+        (citation) => Boolean(citation.artifact_id || citation.attachment_id),
     );
     const citations =
         message.role !== "ASSISTANT"
@@ -1075,6 +1082,9 @@ function PlaygroundMessage({
                     </time>
                 </div>
                 <MessageContent message={message} />
+                {message.role === "USER" && Array.isArray(message.content.attachment_ids) ? (
+                    <MessageAttachments sessionId={message.session_id} ids={message.content.attachment_ids.filter((id): id is string => typeof id === "string")} items={attachments} />
+                ) : null}
             </article>
             {tools.length > 0 ? <ToolActivityGroup tools={tools} /> : null}
             <div className="message-actions">
@@ -1565,6 +1575,7 @@ export default function PlaygroundPage() {
         useState(false);
     const [sessions, setSessions] = useState<Session[]>([]);
     const [sessionId, setSessionId] = useState<string | null>(null);
+    const attachmentState = usePlaygroundAttachments(sessionId);
     const [messages, setMessages] = useState<Message[]>([]);
     const [composer, setComposer] = useState("");
     const [lastRun, setLastRun] = useState<Run | null>(null);
@@ -2000,13 +2011,19 @@ export default function PlaygroundPage() {
 
     async function sendMessage() {
         const text = composer.trim();
+        const attachmentIds = attachmentState.pending
+            .filter((item) => item.status === "READY")
+            .map((item) => item.id);
         if (
             !text ||
             !sessionId ||
             !selectedVersionId ||
             busy ||
             status === "RUNNING" ||
-            status === "WAITING_APPROVAL"
+            status === "WAITING_APPROVAL" ||
+            attachmentState.uploading > 0 ||
+            attachmentState.failedUploads.length > 0 ||
+            attachmentState.pending.some((item) => item.status !== "READY")
         )
             return;
         const optimisticMessage: Message = {
@@ -2015,7 +2032,7 @@ export default function PlaygroundPage() {
             run_id: null,
             role: "USER",
             sequence_no: messages.length + 1,
-            content: { type: "text", text },
+            content: { type: "text", text, attachment_ids: attachmentIds },
             token_count: null,
             created_at: new Date().toISOString(),
         };
@@ -2048,7 +2065,9 @@ export default function PlaygroundPage() {
                     text,
                     crypto.randomUUID(),
                     controller.signal,
+                    attachmentIds,
                 );
+                void attachmentState.refresh(sessionId);
                 activeRunId = run.id;
                 setStreamRunId(run.id);
                 setLastRun(run);
@@ -2073,11 +2092,13 @@ export default function PlaygroundPage() {
                 selectedVersionId,
                 text,
                 controller.signal,
+                attachmentIds,
             )) {
                 if (event.event === "run.started") {
                     activeRunId = event.data.run_id;
                     setStreamRunId(activeRunId);
                     setStatus("RUNNING");
+                    void attachmentState.refresh(sessionId);
                 } else if (event.event === "retrieval.started") {
                     setToolActivity("Retrieving knowledge sources…");
                 } else if (event.event === "retrieval.completed") {
@@ -2252,6 +2273,7 @@ export default function PlaygroundPage() {
                 return;
             }
             setStatus("FAILED");
+            if (!activeRunId) setComposer(text);
             // The live activity label is only meaningful while a run is active.
             // Clear it on request failures so a failed run cannot leave its
             // spinner visible beside the terminal error state.
@@ -2548,7 +2570,7 @@ export default function PlaygroundPage() {
                                 ) : (
                                     conversationItems.map((item, index) =>
                                         item.kind === "message" ? (
-                                            <PlaygroundMessage
+            <PlaygroundMessage
                                                 key={item.message.id}
                                                 message={item.message}
                                                 agentName={agent.name}
@@ -2560,6 +2582,7 @@ export default function PlaygroundPage() {
                                                               ?.citations ?? [])
                                                         : []
                                                 }
+                                                attachments={attachmentState.items}
                                             />
                                         ) : (
                                             <ToolActivityGroup
@@ -2633,8 +2656,22 @@ export default function PlaygroundPage() {
                                 <label htmlFor="playground-composer">
                                     Message
                                 </label>
-                                <div className="composer-row">
-                                    <textarea
+                                <AttachmentStatus
+                                    disabled={busy || status === "RUNNING" || status === "WAITING_APPROVAL"}
+                                    files={attachmentState}
+                                />
+                                <div
+                                    className="composer-row"
+                                    onDragOver={(event) => {
+                                        if (!busy && status !== "RUNNING" && status !== "WAITING_APPROVAL" && Array.from(event.dataTransfer.types).includes("Files")) event.preventDefault();
+                                    }}
+                                    onDrop={(event) => {
+                                        if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+                                        event.preventDefault();
+                                        if (!busy && status !== "RUNNING" && status !== "WAITING_APPROVAL") void attachmentState.add(event.dataTransfer.files);
+                                    }}
+                                >
+                                    <PrimaryTextArea
                                         className="composer-textarea"
                                         id="playground-composer"
                                         value={composer}
@@ -2662,22 +2699,30 @@ export default function PlaygroundPage() {
                                         <span className="field-helper">
                                             Enter to send · Shift + Enter for a new line
                                         </span>
-                                        <button
-                                            className="button primary-button send-button"
-                                            type="button"
-                                            onClick={() => void sendMessage()}
-                                            disabled={
-                                                busy ||
-                                                status === "RUNNING" ||
-                                                status === "WAITING_APPROVAL" ||
-                                                !composer.trim()
-                                            }
-                                            aria-label={
-                                                busy
-                                                    ? "Sending message"
-                                                    : "Send message"
-                                            }
-                                        >
+                                        <div className="composer-actions">
+                                            <AttachmentControls
+                                                disabled={busy || status === "RUNNING" || status === "WAITING_APPROVAL"}
+                                                files={attachmentState}
+                                            />
+                                            <button
+                                                className="button primary-button send-button"
+                                                type="button"
+                                                onClick={() => void sendMessage()}
+                                                disabled={
+                                                    busy ||
+                                                    status === "RUNNING" ||
+                                                    status === "WAITING_APPROVAL" ||
+                                                    attachmentState.uploading > 0 ||
+                                                    attachmentState.failedUploads.length > 0 ||
+                                                    attachmentState.pending.some((item) => item.status !== "READY") ||
+                                                    !composer.trim()
+                                                }
+                                                aria-label={
+                                                    busy
+                                                        ? "Sending message"
+                                                        : "Send message"
+                                                }
+                                            >
                                             {busy ? (
                                                 <LoaderCircle
                                                     className="spin"
@@ -2690,7 +2735,8 @@ export default function PlaygroundPage() {
                                                     aria-hidden="true"
                                                 />
                                             )}
-                                        </button>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

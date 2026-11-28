@@ -171,6 +171,11 @@ class DeepSeekProvider:
         if request.system_instruction:
             messages.append({"role": "system", "content": request.system_instruction})
         for item in request.messages:
+            if item.images:
+                raise ProviderError(
+                    "MODEL_CAPABILITY_UNSUPPORTED",
+                    "This provider adapter does not support images.",
+                )
             message: dict[str, Any] = {"role": item.role, "content": item.content}
             if item.tool_call_id:
                 message["tool_call_id"] = item.tool_call_id

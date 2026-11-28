@@ -62,6 +62,12 @@ class Settings(BaseSettings):
     blob_storage_path: str = "~/.vibesfactory/blobs"
     blob_storage_bucket: str | None = None
     max_document_bytes: int = 20 * 1024 * 1024
+    max_attachment_document_bytes: int = Field(default=20 * 1024 * 1024, ge=1)
+    max_attachment_image_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    max_attachment_session_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
+    max_attachment_active_count: int = Field(default=10, ge=1, le=100)
+    max_attachment_message_count: int = Field(default=5, ge=1, le=100)
+    max_attachment_text_tokens: int = Field(default=32_000, ge=1)
     ingestion_poll_seconds: float = 1.0
     workflow_poll_seconds: float = 1.0
     workflow_lease_seconds: int = Field(default=120, ge=30, le=900)

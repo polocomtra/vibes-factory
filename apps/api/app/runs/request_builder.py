@@ -69,6 +69,29 @@ async def build_runtime_request(
         user,
         public_api_key_id=public_api_key_id,
     )
+    from ..attachments.binding import prepare_manifest
+    from ..attachments.contracts import AttachmentReference
+    from ..attachments.service import AttachmentError
+    from ..config import get_settings
+
+    attachments: tuple[AttachmentReference, ...]
+    if user is None:
+        if payload.attachment_ids:
+            raise RuntimeExecutionError(
+                "ATTACHMENT_INVALID",
+                "Attachments require a user session.",
+                status_code=422,
+            )
+        attachments = ()
+    else:
+        try:
+            attachments = await prepare_manifest(
+                session, conversation, user.id, payload.attachment_ids, get_settings()
+            )
+        except AttachmentError as error:
+            raise RuntimeExecutionError(
+                error.code, error.message, status_code=error.status_code
+            ) from error
     messages = await session.scalars(
         select(Message)
         .where(Message.session_id == conversation.id)
@@ -249,6 +272,7 @@ async def build_runtime_request(
             messages=history,
         ),
         input=payload.input,
+        attachments=attachments,
         execution_budget=budget,
         deployment_id=deployment_id,
         public_invocation_id=public_invocation_id,

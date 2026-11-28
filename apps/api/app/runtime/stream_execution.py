@@ -465,7 +465,7 @@ class StreamExecution:
 
             usage = tracker.usage()
 
-            await self.runtime.lifecycle.complete(
+            completed = await self.runtime.lifecycle.complete(
                 request,
                 run,
                 trace,
@@ -500,7 +500,7 @@ class StreamExecution:
                     "message_id": str(message_id),
                     "citations": [
                         citation.model_dump(mode="json")
-                        for citation in request.citations
+                        for citation in completed.citations
                     ],
                 },
             )

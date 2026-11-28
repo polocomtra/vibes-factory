@@ -200,6 +200,8 @@ class DocumentStatus(StrEnum):
 
 class JobType(StrEnum):
     DOCUMENT_INGESTION = "DOCUMENT_INGESTION"
+    ATTACHMENT_PROCESSING = "ATTACHMENT_PROCESSING"
+    ATTACHMENT_CLEANUP = "ATTACHMENT_CLEANUP"
     DOCUMENT_CLEANUP = "DOCUMENT_CLEANUP"
     MEMORY_EXTRACTION = "MEMORY_EXTRACTION"
     WORKFLOW_EXECUTION = "WORKFLOW_EXECUTION"
@@ -1436,6 +1438,78 @@ class ModelConnection(Base):
         ),
         Index("ix_model_connections_workspace", "workspace_id", "created_at"),
     )
+
+
+class SessionAttachment(Base):
+    """A private file owned by one authenticated conversation."""
+
+    __tablename__ = "session_attachments"
+
+    id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    workspace_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    session_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("sessions.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    filename: Mapped[str] = mapped_column(String(255))
+    mime_type: Mapped[str] = mapped_column(String(255))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    checksum_sha256: Mapped[str] = mapped_column(String(64))
+    storage_uri: Mapped[str] = mapped_column(Text)
+    processed_uri: Mapped[str | None] = mapped_column(Text)
+    processed_sha256: Mapped[str | None] = mapped_column(String(64))
+    parser_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus, native_enum=False, length=32),
+        default=DocumentStatus.UPLOADED,
+        server_default="UPLOADED",
+    )
+    error_code: Mapped[str | None] = mapped_column(String(128))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    idempotency_key_hash: Mapped[str] = mapped_column(String(64))
+    message_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    detached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id", "idempotency_key_hash", name="uq_attachment_key"
+        ),
+        CheckConstraint("size_bytes > 0", name="ck_attachment_size_positive"),
+        Index("ix_attachment_session_created", "session_id", "created_at", "id"),
+    )
+
+
+class RunAttachment(Base):
+    """Immutable identity and content hashes of an input to a run."""
+
+    __tablename__ = "run_attachments"
+
+    run_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("runs.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    attachment_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("session_attachments.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    workspace_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    checksum_sha256: Mapped[str] = mapped_column(String(64))
+    processed_sha256: Mapped[str] = mapped_column(String(64))
 
 
 class Session(Base):

@@ -186,6 +186,7 @@ out/
 *.tsbuildinfo
 playwright-report/
 test-results/
+.playwright-mcp/
 
 # Local service data and secrets
 data/

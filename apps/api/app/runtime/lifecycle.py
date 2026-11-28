@@ -192,7 +192,14 @@ class RunLifecycle:
 
         now = datetime.now(UTC)
         run_id = uuid4()
-        safe_input = {"type": "text", "text": "[GUARDRAIL_PENDING]"}
+        safe_input: dict[str, object] = {
+            "type": "text",
+            "text": "[GUARDRAIL_PENDING]",
+        }
+        if request.attachments:
+            safe_input["attachment_ids"] = [
+                str(ref.id) for ref in request.attachments if ref.newly_attached
+            ]
         trace = (
             await self.session.get(Trace, execution_context.trace_id)
             if execution_context is not None
@@ -329,6 +336,24 @@ class RunLifecycle:
                 trace.root_run_id = run.id
             await self.session.flush()
             self.session.add_all([root_span, user_message])
+            if request.attachments:
+                from ..attachments.binding import bind_manifest
+                from ..attachments.service import AttachmentError
+
+                await self.session.flush()
+                try:
+                    await bind_manifest(
+                        self.session,
+                        conversation,
+                        run,
+                        user_message,
+                        request.attachments,
+                    )
+                except AttachmentError as error:
+                    await self.session.rollback()
+                    raise RuntimeExecutionError(
+                        error.code, error.message, status_code=error.status_code
+                    ) from error
             if queued:
                 from .plan_store import AgentPlanStore
 
@@ -398,6 +423,17 @@ class RunLifecycle:
             await self._assert_execution_owner(run, execution_context)
         del user_message
         output_citations = citations if citations is not None else request.citations
+        from ..attachments.runtime import referenced_attachment_citations
+
+        known_markers = {item.marker for item in output_citations}
+        attachment_citations = tuple(
+            Citation.model_validate(item)
+            for item in referenced_attachment_citations(
+                response.content, request.attachments
+            )
+            if item["marker"] not in known_markers
+        )
+        output_citations += attachment_citations
         now = datetime.now(UTC)
         sequence = await self.session.scalar(
             select(func.coalesce(func.max(Message.sequence_no), 0)).where(

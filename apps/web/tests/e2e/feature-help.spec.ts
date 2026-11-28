@@ -25,10 +25,11 @@ test.describe("feature help dialog", () => {
       "Traces",
       "Monitoring",
       "Evaluations",
+      "Model",
       "Settings",
     ]);
-    const systemGroup = page.locator(".nav-entry", { has: page.locator(".nav-group-label", { hasText: "System" }) });
-    await expect(systemGroup.getByRole("link", { name: "Settings" })).toHaveAccessibleName("Settings");
+    await expect(page.locator(".sidebar-nav .nav-group-label", { hasText: "System" })).toBeVisible();
+    await expect(page.locator(".sidebar-nav").getByRole("link", { name: "Settings" })).toHaveAccessibleName("Settings");
   });
 
   test("opens from the feature title, contains focus, and closes with Escape", async ({ page }) => {

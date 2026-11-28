@@ -1,5 +1,6 @@
 """OpenAI Responses API adapters, including Azure custom endpoints."""
 
+import base64
 import json
 from collections.abc import AsyncIterator, Callable
 from inspect import isawaitable
@@ -51,12 +52,36 @@ def _messages(request: ModelRequest) -> list[dict[str, Any]]:
             if message.content:
                 items.append({"role": "assistant", "content": message.content})
             continue
-        items.append({"role": message.role, "content": message.content})
+        if message.images:
+            if message.role != "user":
+                raise ProviderError(
+                    "MODEL_REQUEST_INVALID", "Images require a user message."
+                )
+            content: list[dict[str, Any]] = [
+                {"type": "input_text", "text": message.content}
+            ]
+            content.extend(
+                {
+                    "type": "input_image",
+                    "image_url": (
+                        f"data:{image.mime_type};base64,"
+                        f"{base64.b64encode(image.data).decode('ascii')}"
+                    ),
+                }
+                for image in message.images
+            )
+            items.append({"role": message.role, "content": content})
+        else:
+            items.append({"role": message.role, "content": message.content})
     return items
 
 
 def _response_input(request: ModelRequest) -> str | list[dict[str, Any]]:
-    if len(request.messages) == 1 and request.messages[0].role == "user":
+    if (
+        len(request.messages) == 1
+        and request.messages[0].role == "user"
+        and not request.messages[0].images
+    ):
         return request.messages[0].content
     return _messages(request)
 

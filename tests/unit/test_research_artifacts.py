@@ -158,6 +158,63 @@ def test_citation_requires_exact_inspected_excerpt_and_same_stored_source() -> N
     assert gaps
 
 
+def test_attachment_citations_validate_guarded_text_and_image_attribution() -> None:
+    document_id = str(uuid4())
+    image_id = str(uuid4())
+    sources = (
+        {
+            "attachment_id": document_id,
+            "title": "summary.txt",
+            "mime_type": "text/plain",
+            "text": "[redacted] validated text",
+        },
+        {
+            "attachment_id": image_id,
+            "title": "diagram.png",
+            "mime_type": "image/png",
+            "text": "",
+        },
+    )
+    catalog = source_catalog([], sources)
+    citations, gaps = validate_research_citations(
+        [
+            {"source_id": f"F:{document_id}", "excerpt": "validated text"},
+            {"source_id": f"F:{image_id}", "excerpt": ""},
+        ],
+        catalog,
+        {document_id: "[redacted] validated text"},
+    )
+
+    assert gaps == []
+    assert [item["attachment_id"] for item in citations] == [document_id, image_id]
+    assert "text" not in catalog[0]["inspected_excerpt"]
+    assert not has_unresolved_citation_marker(
+        f"Supported by [F:{document_id}] and [F:{image_id}].", citations
+    )
+
+
+def test_attachment_citation_rejects_original_text_after_redaction() -> None:
+    attachment_id = str(uuid4())
+    catalog = source_catalog(
+        [],
+        (
+            {
+                "attachment_id": attachment_id,
+                "title": "private.txt",
+                "mime_type": "text/plain",
+                "text": "[redacted] public fact",
+            },
+        ),
+    )
+    citations, gaps = validate_research_citations(
+        [{"source_id": f"F:{attachment_id}", "excerpt": "secret private text"}],
+        catalog,
+        {attachment_id: "[redacted] public fact"},
+    )
+    assert citations == []
+    assert gaps
+
+
 @pytest.mark.parametrize("proposed", [None, {}, ["not an object"]])
 def test_invalid_citation_payload_is_rejected_without_fabricating_sources(
     proposed: object,

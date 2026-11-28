@@ -11,6 +11,7 @@ from starlette import status
 
 from .agents.routes import router as agent_router
 from .approvals.routes import router as approval_router
+from .attachments.routes import router as attachment_router
 from .config import get_settings
 from .credentials.routes import router as credential_router
 from .db import check_database, dispose_engine
@@ -70,6 +71,7 @@ app.include_router(approval_router)
 app.include_router(model_provider_router)
 app.include_router(model_connection_router)
 app.include_router(session_router)
+app.include_router(attachment_router)
 app.include_router(run_router)
 app.include_router(trace_router)
 app.include_router(tool_router)

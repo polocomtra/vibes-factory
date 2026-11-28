@@ -4849,16 +4849,17 @@
 .sources-list {
     display: grid;
     max-height: min(260px, 30vh);
-    gap: 6px;
-    padding: 0 10px 10px;
+    gap: 8px;
+    padding: 10px;
     overflow-y: auto;
     scrollbar-gutter: stable;
 }
 .source-card {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: 26px minmax(0, 1fr);
     gap: 9px;
     width: 100%;
+    min-width: 0;
     min-height: 48px;
     padding: 8px;
     border: 1px solid var(--border-default);
@@ -4946,6 +4947,9 @@
     background: color-mix(in srgb, var(--brand-secondary) 20%, transparent);
     color: var(--brand-secondary);
     font: 600 12px var(--font-mono);
+}
+.source-marker.attachment-source-marker {
+    overflow: hidden;
 }
 .source-card-content {
     display: grid;
@@ -9672,6 +9676,10 @@ input[type="number"] {
     outline: none;
     resize: none;
 }
+.composer-row .composer-textarea.primary-textarea:focus-visible {
+    border: 0;
+    box-shadow: none;
+}
 .composer-row .composer-textarea:disabled {
     cursor: wait;
     opacity: 0.65;
@@ -9683,9 +9691,192 @@ input[type="number"] {
     justify-content: space-between;
     gap: 10px;
 }
+.playground-attachment-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 0 8px;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+.playground-attachment-status > [role="status"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.attachment-upload-failure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    color: var(--error);
+}
+.attachment-upload-failure > span:nth-child(2) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.playground-attachment-list .status-badge {
+    flex: 0 0 auto;
+    gap: 5px;
+    padding: 4px 7px;
+    font-size: 12px;
+}
+.playground-attachment-status > .form-error,
+.playground-attachment-status > .field-helper {
+    flex-basis: 100%;
+    margin: 0;
+}
+.playground-attachment-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.playground-attachment-list li {
+    display: flex;
+    max-width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px 4px 8px;
+    border: 1px solid var(--border-default);
+    border-radius: 999px;
+    background: var(--surface-secondary);
+}
+.attachment-file-details {
+    display: grid;
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 1px;
+}
+.attachment-file-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.attachment-file-meta {
+    color: var(--text-tertiary);
+    font-size: 12px;
+}
+.playground-attachment-list li .icon-button {
+    width: 26px;
+    height: 26px;
+    flex: 0 0 26px;
+    border-radius: 50%;
+    background: transparent;
+}
+.playground-attachment-preview {
+    display: block;
+    max-width: min(100%, 360px);
+    max-height: 260px;
+    margin-top: 8px;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    object-fit: contain;
+}
+.message-attachment-list {
+    display: grid;
+    gap: 8px;
+    width: min(100%, 480px);
+    margin-top: 10px;
+}
+.message-attachment-item {
+    min-width: 0;
+}
+.message-attachment-card {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 58px;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--border-default);
+    border-radius: 11px;
+    color: var(--text-primary);
+    background: var(--surface-primary);
+    text-align: left;
+    cursor: pointer;
+    transition: background 150ms ease, border-color 150ms ease;
+}
+.message-attachment-card:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+}
+.message-attachment-card:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+.playground-message.user .message-attachment-card {
+    border-color: color-mix(in srgb, #fff 28%, transparent);
+    color: #fff;
+    background: color-mix(in srgb, #fff 13%, transparent);
+}
+.playground-message.user .message-attachment-card:hover {
+    border-color: color-mix(in srgb, #fff 46%, transparent);
+    background: color-mix(in srgb, #fff 20%, transparent);
+}
+.message-attachment-icon {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    place-items: center;
+    border-radius: 8px;
+    color: currentColor;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.message-attachment-details {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 2px;
+}
+.message-attachment-name {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.message-attachment-meta {
+    color: color-mix(in srgb, currentColor 88%, transparent);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+}
+.message-attachment-download {
+    flex: 0 0 auto;
+    opacity: 0.8;
+}
+.message-attachment-error {
+    margin: 4px 0 0;
+    color: currentColor;
+    font-size: 12px;
+}
 .composer-footer .field-helper {
     margin: 0;
     line-height: 1.35;
+}
+.composer-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+}
+.composer-attach-button {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    border-radius: 12px;
+}
+.composer-attach-button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
 }
 .send-button {
     width: 44px;

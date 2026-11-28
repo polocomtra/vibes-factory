@@ -67,8 +67,11 @@ _REPORT_SCHEMA: dict[str, object] = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "source_id": {"type": "string", "pattern": "^S[1-9][0-9]*$"},
-                    "excerpt": {"type": "string", "minLength": 1, "maxLength": 500},
+                    "source_id": {
+                        "type": "string",
+                        "pattern": "^(S[1-9][0-9]*|F:[0-9a-fA-F-]{36})$",
+                    },
+                    "excerpt": {"type": "string", "minLength": 0, "maxLength": 500},
                 },
                 "required": ["source_id", "excerpt"],
                 "additionalProperties": False,
@@ -88,11 +91,11 @@ _CITATION_REPAIR_SCHEMA: dict[str, object] = {
                 "properties": {
                     "source_id": {
                         "type": "string",
-                        "pattern": "^S[1-9][0-9]*$",
+                        "pattern": "^(S[1-9][0-9]*|F:[0-9a-fA-F-]{36})$",
                     },
                     "excerpt": {
                         "type": "string",
-                        "minLength": 1,
+                        "minLength": 0,
                         "maxLength": 500,
                     },
                 },
@@ -269,6 +272,10 @@ class PlanAndExecute:
             ):
                 request = await self.runtime._apply_input_guardrail(
                     request, run, root_span, user_message, trace, state
+                )
+            else:
+                request = await self.runtime._resolve_input_attachments(
+                    request, run, trace, root_span, state
                 )
             if request.agent_version.memory is not None and not request.evaluation_mode:
                 request, _ = await self.runtime.retrieval.retrieve_memory(
@@ -873,7 +880,9 @@ class PlanAndExecute:
                     )
                 ).all()
             )
-            source_entries = source_catalog(source_artifacts)
+            source_entries = source_catalog(
+                source_artifacts, request.attachment_sources
+            )
             artifact_service = ArtifactService(self.runtime.session, get_settings())
             stored_source_text: dict[str, str] = {}
             for source_artifact in source_artifacts:
@@ -883,6 +892,14 @@ class PlanAndExecute:
                     ).decode("utf-8")
                 except (OSError, UnicodeDecodeError, ValueError):
                     continue
+            stored_source_text.update(
+                {
+                    str(item["attachment_id"]): str(item.get("text", ""))
+                    for item in request.attachment_sources
+                    if isinstance(item.get("attachment_id"), str)
+                    and not str(item.get("mime_type", "")).startswith("image/")
+                }
+            )
             synthesis_prompt = self._synthesis_prompt(
                 request.input.text,
                 plan,
@@ -1431,8 +1448,19 @@ class PlanAndExecute:
 
             raw_messages = checkpoint.get("model_messages", [])
             if isinstance(raw_messages, list):
+                attachment_message = next(
+                    (
+                        message
+                        for message in context.request.messages
+                        if message.attachment_context
+                    ),
+                    None,
+                )
                 messages = tuple(
-                    ModelMessage.model_validate(item)
+                    attachment_message
+                    if item.get("attachment_context") is True
+                    and attachment_message is not None
+                    else ModelMessage.model_validate(item)
                     for item in raw_messages
                     if isinstance(item, dict)
                 )
@@ -1635,7 +1663,10 @@ class PlanAndExecute:
             "task_tool_calls": task_tool_calls,
             "invalid_attempts": invalid_attempts,
             "model_messages": [
-                message.model_dump(mode="json") for message in context.request.messages
+                {"role": "user", "content": "", "attachment_context": True}
+                if message.attachment_context
+                else message.model_dump(mode="json")
+                for message in context.request.messages
             ],
         }
         await store.update_state(
@@ -1913,10 +1944,11 @@ class PlanAndExecute:
             "Completed task findings: "
             f"{json.dumps(task_findings, ensure_ascii=False)}\n"
             f"Gaps: {json.dumps(gaps, ensure_ascii=False)}\n"
-            "Cite only the inspected source excerpts below. In the report, use "
-            "their [S1] markers after supported claims. Return citation entries "
-            "with source_id and an exact excerpt copied from the source. Never "
-            "cite a search result that is not listed here.\n"
+            "Cite only inspected sources available in this run. Use each listed "
+            "source_id marker (web snapshots use [S1], attached files use [F:<uuid>]) "
+            "after supported claims. Return exact excerpts for text sources. For an "
+            "image attachment, return an empty excerpt and cite only claims visibly "
+            "supported by that image. Never invent an excerpt or source.\n"
             f"Inspected sources: {json.dumps(sources, ensure_ascii=False)}\n"
             f"Plan revision: {plan.revision}"
         )

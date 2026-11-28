@@ -8,10 +8,12 @@ from uuid import UUID
 
 from ..models import Artifact
 
-_MARKER = re.compile(r"\[(S\d+)\]")
+_MARKER = re.compile(r"\[((?:S\d+)|(?:F:[0-9a-fA-F-]{36}))\]")
 
 
-def source_catalog(artifacts: list[Artifact]) -> list[dict[str, Any]]:
+def source_catalog(
+    artifacts: list[Artifact], attachments: tuple[dict[str, object], ...] = ()
+) -> list[dict[str, Any]]:
     """Build a bounded model-visible catalog from source excerpts actually read."""
     catalog: list[dict[str, Any]] = []
     for artifact in artifacts:
@@ -78,6 +80,29 @@ def source_catalog(artifacts: list[Artifact]) -> list[dict[str, Any]]:
                 "inspected_ranges": selected,
             }
         )
+    for attachment in attachments:
+        attachment_id = attachment.get("attachment_id")
+        title = attachment.get("title")
+        mime_type = attachment.get("mime_type")
+        if not isinstance(attachment_id, str) or not isinstance(title, str):
+            continue
+        try:
+            UUID(attachment_id)
+        except ValueError:
+            continue
+        catalog.append(
+            {
+                "source_id": f"F:{attachment_id}",
+                "attachment_id": attachment_id,
+                "title": title,
+                "url": "",
+                "mime_type": mime_type if isinstance(mime_type, str) else "",
+                # Attachment contents are already present once in the dedicated
+                # untrusted context block. Never duplicate them into prompts/traces.
+                "inspected_excerpt": "",
+                "inspected_ranges": [],
+            }
+        )
     return catalog
 
 
@@ -116,14 +141,31 @@ def validate_research_citations(
                 and excerpt in source_range["text"]
                 for source_range in inspected_ranges
             )
-        if (
-            source is None
-            or not isinstance(excerpt, str)
-            or not excerpt.strip()
-            or len(excerpt) > 500
-            or not was_inspected
-            or excerpt not in (stored_content or {}).get(source["artifact_id"], "")
-        ):
+        attachment_id = source.get("attachment_id") if source else None
+        is_image = bool(
+            source and str(source.get("mime_type", "")).startswith("image/")
+        )
+        valid_attachment = False
+        if source is not None and isinstance(attachment_id, str):
+            supplied_text = (stored_content or {}).get(attachment_id, "")
+            valid_attachment = (
+                is_image
+                and excerpt == ""
+                or not is_image
+                and isinstance(excerpt, str)
+                and bool(excerpt.strip())
+                and len(excerpt) <= 500
+                and excerpt in supplied_text
+            )
+        valid_artifact = bool(
+            source is not None
+            and isinstance(excerpt, str)
+            and excerpt.strip()
+            and len(excerpt) <= 500
+            and was_inspected
+            and excerpt in (stored_content or {}).get(source["artifact_id"], "")
+        )
+        if source is None or not (valid_attachment or valid_artifact):
             gaps.append(
                 "A citation that did not match inspected source text was omitted."
             )
@@ -131,6 +173,25 @@ def validate_research_citations(
         if source_id in seen:
             continue
         seen.add(source_id)
+        if isinstance(attachment_id, str):
+            valid.append(
+                {
+                    "marker": source_id,
+                    "artifact_id": None,
+                    "attachment_id": attachment_id,
+                    "source_name": source["title"],
+                    "source_url": None,
+                    "excerpt": excerpt,
+                    "chunk_id": None,
+                    "document_id": None,
+                    "knowledge_base_id": None,
+                    "page": None,
+                    "section": None,
+                    "score": None,
+                    "generation": None,
+                }
+            )
+            continue
         try:
             artifact_id = UUID(source["artifact_id"])
         except ValueError:
@@ -171,8 +232,11 @@ def render_cited_report(
             + str(item["marker"])
             + "] "
             + _escape_markdown(str(item["source_name"]))
-            + " — "
-            + _escape_markdown(str(item["source_url"]))
+            + (
+                " — " + _escape_markdown(str(item["source_url"]))
+                if item.get("source_url")
+                else ""
+            )
             for item in citations
         )
     if gaps:

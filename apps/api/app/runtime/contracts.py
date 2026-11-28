@@ -6,6 +6,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..attachments.contracts import AttachmentReference
+from ..model_providers.contracts import ModelImage
+
 
 class TextInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -134,6 +137,7 @@ class Citation(BaseModel):
     generation: int | None = None
     excerpt: str = Field(max_length=500)
     artifact_id: UUID | None = None
+    attachment_id: UUID | None = None
     source_url: str | None = None
 
 
@@ -177,6 +181,14 @@ class AgentRunRequest(BaseModel):
     agent_version: AgentVersionRuntimeConfig
     session: RuntimeSession
     input: TextInput
+    attachments: tuple[AttachmentReference, ...] = ()
+    attachment_text: str = Field(default="", exclude=True, repr=False)
+    attachment_images: tuple[ModelImage, ...] = Field(
+        default=(), exclude=True, repr=False
+    )
+    attachment_sources: tuple[dict[str, object], ...] = Field(
+        default=(), exclude=True, repr=False
+    )
     execution_budget: ExecutionBudget
     knowledge_context: str | None = None
     citations: tuple[Citation, ...] = ()

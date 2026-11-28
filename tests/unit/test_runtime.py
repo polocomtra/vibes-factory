@@ -8,6 +8,7 @@ import pytest
 
 from apps.api.app.guardrails.contracts import GuardrailEvaluation
 from apps.api.app.model_providers.contracts import (
+    ModelImage,
     ModelMessage,
     ModelResponse,
     ModelToolCall,
@@ -31,7 +32,10 @@ from apps.api.app.runtime.contracts import (
     TokenUsage,
 )
 from apps.api.app.runtime.errors import RuntimeExecutionError
-from apps.api.app.runtime.serialization import _safe_provider_metadata
+from apps.api.app.runtime.serialization import (
+    _safe_model_input,
+    _safe_provider_metadata,
+)
 from apps.api.app.runtime.service import AgentRuntime
 from apps.api.app.traces.routes import _span_response
 
@@ -82,6 +86,33 @@ def test_context_builder_preserves_history_and_instructions() -> None:
     assert built.input_token_estimate > 0
     assert built.request.temperature == 0.2
     assert built.request.max_output_tokens == 128
+
+
+def test_attachment_context_is_present_for_model_but_redacted_from_traces() -> None:
+    request = runtime_request().model_copy(
+        update={
+            "agent_version": runtime_request().agent_version.model_copy(
+                update={"model_provider": "openai"}
+            ),
+            "attachment_text": "sensitive file contents",
+            "attachment_images": (
+                ModelImage(
+                    mime_type="image/png", data=b"image-secret", width=20, height=20
+                ),
+            ),
+        }
+    )
+    built = ContextBuilder().build(request)
+    attachment = next(
+        message for message in built.request.messages if message.attachment_context
+    )
+    assert "sensitive file contents" in attachment.content
+    assert attachment.images[0].data == b"image-secret"
+    safe = str(_safe_model_input(built.request))
+    assert "sensitive file contents" not in safe
+    assert "image-secret" not in safe
+    assert built.input_token_estimate >= 4096
+    assert "attachment_text" not in request.model_dump()
 
 
 def test_context_builder_does_not_duplicate_session_system_messages() -> None:

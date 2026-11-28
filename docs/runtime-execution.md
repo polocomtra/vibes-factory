@@ -139,3 +139,26 @@ The PostgreSQL integration test for queue creation/idempotency requires
 configured. Full failure-injection coverage for lease races, cancellation races
 and every checkpoint boundary is still required before treating crash recovery
 as fully validated. See ADR-015 for the strategy and compatibility decision.
+
+## Playground attachments
+
+Authenticated session attachments are resolved after run/message binding and
+before input guardrails and context construction. READY files are read through
+the private BlobStore and checksum-verified. Extracted text is passed through
+input guardrails on every Run; model-visible redactions do not replace the
+private original. ContextBuilder adds one untrusted attachment block and
+counts document text and image estimates against model context. Planning runs
+also enforce their configured planning context ceiling. The attachment
+manifest and hashes are persisted without file bytes in async job payloads;
+workers reload and verify sources when executing. Detachment is serialized
+with run creation, so queued Runs retain their frozen source set.
+
+The initial queued user-message record includes safe attachment IDs while text
+awaits input guardrails. Originals and processed content remain outside job
+snapshots and ordinary model spans. Attachment infrastructure failures use
+bounded, leased retries with backoff and a terminal retryable FAILED file state.
+
+The dependency baseline requires Pillow 13 and cryptography 50 security fixes.
+The console remains on Next.js 15.5.29 or later within major 15, with a patched
+PostCSS 8 override. Keep these minimums when rebuilding API/worker/web images;
+older upper bounds prevented installation of available security fixes.

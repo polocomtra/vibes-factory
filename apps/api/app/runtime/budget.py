@@ -125,7 +125,32 @@ def estimate_model_request(request: ModelRequest) -> int:
     text += "\n" + "\n".join(
         tool.name + (tool.description or "") for tool in request.tools
     )
-    return min(_MAX_ESTIMATED_TOKENS, max(1, (len(text) + 3) // 4))
+    # Reserve a conservative fixed allowance for every bounded image; actual
+    # provider usage replaces the estimate when available.
+    image_tokens = sum(
+        _estimate_image_tokens(request.provider, image.width, image.height)
+        for message in request.messages
+        for image in message.images
+    )
+    return min(_MAX_ESTIMATED_TOKENS, max(1, (len(text) + 3) // 4 + image_tokens))
+
+
+def _estimate_image_tokens(provider: str, width: int, height: int) -> int:
+    """Reserve a conservative per-tile allowance for supported image adapters."""
+    if provider.lower() not in {"openai", "azure_openai", "google"}:
+        raise RuntimeExecutionError(
+            "MODEL_CAPABILITY_UNSUPPORTED",
+            "The selected model provider has no supported image budget estimator.",
+            status_code=422,
+        )
+    if width <= 0 or height <= 0:
+        raise RuntimeExecutionError(
+            "MODEL_CAPABILITY_UNSUPPORTED",
+            "The image dimensions could not be budgeted safely.",
+            status_code=422,
+        )
+    tiles = ((width + 511) // 512) * ((height + 511) // 512)
+    return max(4096, tiles * 512)
 
 
 def estimate_model_cost(
