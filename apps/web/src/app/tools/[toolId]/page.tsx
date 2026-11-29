@@ -55,12 +55,31 @@ export default function ToolDetailPage() {
     {loading ? <section className="panel agent-state" role="status"><LoaderCircle className="spin" size={18} aria-hidden="true" />Loading tool details…</section> : error ? <section className="panel agent-empty-state" role="alert"><h1>Tool unavailable</h1><p className="panel-copy">{error}</p><Link className="button secondary-button" href="/tools">Back to Tools</Link></section> : tool ? <>
       <PageHeader title={tool.name} description={tool.description || "Workspace tool configuration and published versions."} actions={<StatusBadge tone={tool.status === "ACTIVE" ? "success" : "muted"}>{tool.status === "ACTIVE" ? "Active" : "Archived"}</StatusBadge>} />
       <section className="resource-detail-grid" aria-label="Tool details">
-        <article className="panel resource-detail-panel"><div className="panel-heading"><div><h2>Configuration</h2><p className="panel-copy">Executor and schema for the selected immutable version.</p></div><Badge tone="brand">{tool.type}</Badge></div>
-          {versionOptions.length ? <label className="resource-version-field"><span>Published version</span><PrimarySelect value={selectedVersionId} options={versionOptions} placeholder="Choose a version" ariaLabel="Published tool version" onChange={setSelectedVersionId} /></label> : <p className="panel-copy">No published tool versions are available.</p>}
-          {version ? <dl className="resource-detail-metadata"><div><dt>Risk</dt><dd>{version.risk_level}</dd></div><div><dt>Executor</dt><dd>{version.executor.type}</dd></div><div><dt>Version</dt><dd>v{version.version_number}</dd></div></dl> : null}
+        <article className="panel resource-detail-panel">
+          <div className="resource-detail-config-layout">
+            <div className="resource-detail-config-primary">
+              <div className="panel-heading">
+                <div>
+                  <h2>Configuration</h2>
+                  <p className="panel-copy">Executor and schema for the selected immutable version.</p>
+                </div>
+                <Badge tone="brand">{tool.type}</Badge>
+              </div>
+              {versionOptions.length ? <label className="resource-version-field"><span>Published version</span><PrimarySelect value={selectedVersionId} options={versionOptions} placeholder="Choose a version" ariaLabel="Published tool version" onChange={setSelectedVersionId} /></label> : <p className="panel-copy">No published tool versions are available.</p>}
+            </div>
+            {version ? <dl className="resource-detail-metadata"><div><dt>Risk</dt><dd>{version.risk_level}</dd></div><div><dt>Executor</dt><dd>{version.executor.type}</dd></div><div><dt>Version</dt><dd>v{version.version_number}</dd></div></dl> : null}
+          </div>
         </article>
-        {version ? <article className="panel resource-detail-panel"><div className="panel-heading"><div><h2>Input schema</h2><p className="panel-copy">The arguments accepted by this version.</p></div></div><CodeBlock className="resource-detail-code" label="Tool input schema">{JSON.stringify(version.input_schema, null, 2)}</CodeBlock></article> : null}
-        {version?.output_schema ? <article className="panel resource-detail-panel"><div className="panel-heading"><div><h2>Output schema</h2><p className="panel-copy">The validated result shape.</p></div></div><CodeBlock className="resource-detail-code" label="Tool output schema">{JSON.stringify(version.output_schema, null, 2)}</CodeBlock></article> : null}
+        {version ? <section className="resource-schema-grid" aria-label="Version schemas">
+          <article className="panel resource-detail-panel">
+            <div className="panel-heading"><div><h2>Input schema</h2><p className="panel-copy">The arguments accepted by this version.</p></div></div>
+            <CodeBlock className="resource-detail-code" label="Tool input schema">{JSON.stringify(version.input_schema, null, 2)}</CodeBlock>
+          </article>
+          {version.output_schema ? <article className="panel resource-detail-panel">
+            <div className="panel-heading"><div><h2>Output schema</h2><p className="panel-copy">The validated result shape.</p></div></div>
+            <CodeBlock className="resource-detail-code" label="Tool output schema">{JSON.stringify(version.output_schema, null, 2)}</CodeBlock>
+          </article> : null}
+        </section> : null}
       </section>
     </> : <section className="panel agent-empty-state" role="status"><h1>Tool not found</h1><Link className="button secondary-button" href="/tools">Back to Tools</Link></section>}
   </div></AppShell>;

@@ -146,13 +146,16 @@ test("workflow chat collects intent, queues a run, and renders its output", asyn
 
   await composer.fill("Run it for Python");
   await page.getByRole("button", { name: "Send" }).click();
-  const conversation = page.getByRole("region", { name: "Workflow conversation" });
-  const execution = page.getByRole("region", { name: "Workflow execution" });
-  await expect(conversation.getByText("Workflow run", { exact: true })).toBeVisible({ timeout: 5000 });
+  const conversation = page.locator(".workflow-chat-conversation");
+  const execution = page.locator(".workflow-chat-execution");
+  await expect(conversation.locator(".workflow-chat-run-card")).toBeVisible({ timeout: 5000 });
   await expect(execution.getByText("Research agent").first()).toBeVisible();
   await page.getByText("Keyboard accessible workflow nodes").click();
   await execution.getByRole("button", { name: "Research agent AGENT" }).click();
   await expect(execution.getByRole("button", { name: "Clear node filter" })).toBeVisible();
+  await expect(execution.getByRole("heading", { name: "Research agent" })).toBeVisible();
+  await expect(execution.getByText("Input", { exact: true })).toBeVisible();
+  await expect(execution.getByText("Output", { exact: true })).toBeVisible();
   await execution.getByRole("button", { name: "Clear node filter" }).click();
   await execution.getByRole("button", { name: "Inspect Research agent trace" }).click();
   await expect(execution.getByRole("button", { name: "Clear node filter" })).toBeVisible();
@@ -160,8 +163,8 @@ test("workflow chat collects intent, queues a run, and renders its output", asyn
 
   currentRunStatus = "COMPLETED";
   await expect(conversation.getByText("LangGraph and LlamaIndex")).toBeVisible({ timeout: 5000 });
-  const outputPanel = execution.getByRole("region", { name: "Output" });
-  await expect(outputPanel.getByText("LangGraph and LlamaIndex")).toBeVisible({ timeout: 5000 });
+  await expect(execution.locator(".workflow-output-panel")).toHaveCount(0);
+  await expect(conversation.getByText("LangGraph and LlamaIndex")).toHaveCount(1);
   await conversation.getByRole("button", { name: "Copy output" }).click();
   await expect(conversation.getByRole("button", { name: "Copied" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New activity · scroll to latest" })).toBeHidden();
@@ -182,4 +185,7 @@ test("workflow chat collects intent, queues a run, and renders its output", asyn
     const overflows = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(overflows, `unexpected horizontal overflow at ${width}px`).toBe(false);
   }
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect(page.getByRole("tab", { name: "Conversation" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Execution" })).toBeVisible();
 });

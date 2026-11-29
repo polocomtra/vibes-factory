@@ -251,6 +251,7 @@ type Collection<T> = { data: T[]; pagination: { next_cursor: string | null; has_
 export type TraceFilters = {
   agent?: string;
   session_id?: string;
+  workspace_id?: string;
   status?: string;
   started_after?: string;
   started_before?: string;
@@ -467,6 +468,7 @@ export async function fetchTraces(filters: TraceFilters = {}, cursor?: string): 
   const params = new URLSearchParams();
   if (filters.agent) params.set("agent", filters.agent);
   if (filters.session_id) params.set("session_id", filters.session_id);
+  if (filters.workspace_id) params.set("workspace_id", filters.workspace_id);
   if (filters.status) params.set("status", filters.status);
   if (filters.started_after) params.set("started_after", filters.started_after);
   if (filters.started_before) params.set("started_before", filters.started_before);

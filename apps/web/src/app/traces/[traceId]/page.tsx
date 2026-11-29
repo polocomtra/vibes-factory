@@ -6,6 +6,7 @@ import {
     Bot,
     BookOpen,
     BrainCircuit,
+    CircleAlert,
     ChevronDown,
     ChevronRight,
     Clock3,
@@ -18,10 +19,11 @@ import {
     ShieldCheck,
     Wrench,
 } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { AppShell } from "../../../components/app-shell";
+import { WorkflowOutputRenderer } from "../../../components/workflow-output-renderer";
 import {
     fetchSpan,
     fetchTraceDetail,
@@ -151,9 +153,43 @@ function JsonBlock({ title, value }: { title: string; value: unknown }) {
     );
 }
 
-export default function TraceDetailPage() {
+function TraceOutputBlock({ value }: { value: unknown }) {
+    return (
+        <section className="trace-detail-section trace-output-section">
+            <h3>Output</h3>
+            <WorkflowOutputRenderer value={value} />
+            <details>
+                <summary>Raw output payload</summary>
+                <pre tabIndex={0}>{JSON.stringify(value, null, 2)}</pre>
+            </details>
+        </section>
+    );
+}
+
+function TraceErrorBlock({ value }: { value: unknown }) {
+    const record = value && typeof value === "object" && !Array.isArray(value)
+        ? value as Record<string, unknown>
+        : null;
+    const code = typeof record?.code === "string" ? record.code : "EXECUTION_ERROR";
+    const message = typeof record?.message === "string" ? record.message : typeof value === "string" ? value : "The execution failed.";
+    const details = record?.details ?? (record ? Object.fromEntries(Object.entries(record).filter(([key]) => key !== "code" && key !== "message")) : null);
+    return (
+        <section className="trace-detail-section">
+            <h3>Error</h3>
+            <div className="trace-normalized-error" role="alert">
+                <CircleAlert size={16} aria-hidden="true" />
+                <div><strong>{code}</strong><p>{message}</p>
+                    {details && (typeof details !== "object" || Object.keys(details as object).length > 0) ? <details><summary>Technical details</summary><pre tabIndex={0}>{JSON.stringify(details, null, 2)}</pre></details> : null}
+                </div>
+            </div>
+        </section>
+    );
+}
+
+function TraceDetailPageContent() {
     const params = useParams<{ traceId: string }>();
     const router = useRouter();
+    const search = useSearchParams();
     const traceId = params.traceId;
     const [trace, setTrace] = useState<TraceDetail | null>(null);
     const [spans, setSpans] = useState<Span[]>([]);
@@ -279,7 +315,10 @@ export default function TraceDetailPage() {
                 <button
                     className="trace-back-link"
                     type="button"
-                    onClick={() => router.push("/traces")}
+                    onClick={() => {
+                        const returnTo = search.get("returnTo");
+                        router.push(returnTo?.startsWith("/traces?") ? returnTo : "/traces");
+                    }}
                 >
                     <ArrowLeft size={16} aria-hidden="true" />
                     All traces
@@ -461,8 +500,8 @@ export default function TraceDetailPage() {
                                             {spanLoading ? <p className="trace-inspector-loading"><LoaderCircle className="spin" size={15} aria-hidden="true" /> Loading payload…</p> : null}
                                             {selectedDetail.attributes && Object.keys(selectedDetail.attributes).length ? <JsonBlock title="Attributes" value={selectedDetail.attributes} /> : null}
                                             {selectedDetail.input ? <JsonBlock title="Input" value={selectedDetail.input} /> : null}
-                                            {selectedDetail.output ? <JsonBlock title="Output" value={selectedDetail.output} /> : null}
-                                            {selectedDetail.error ? <JsonBlock title="Error" value={selectedDetail.error} /> : null}
+                                            {selectedDetail.output ? <TraceOutputBlock value={selectedDetail.output} /> : null}
+                                            {selectedDetail.error ? <TraceErrorBlock value={selectedDetail.error} /> : null}
                                             {Object.keys(selectedDetail.attributes).length === 0 && !selectedDetail.input && !selectedDetail.output && !selectedDetail.error ? <p className="trace-inspector-empty">No payload recorded for this span.</p> : null}
                                         </>
                                     ) : (
@@ -481,4 +520,8 @@ export default function TraceDetailPage() {
             </div>
         </AppShell>
     );
+}
+
+export default function TraceDetailPage() {
+    return <Suspense fallback={<section className="panel trace-page-state">Loading trace details…</section>}><TraceDetailPageContent /></Suspense>;
 }

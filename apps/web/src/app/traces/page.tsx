@@ -14,12 +14,13 @@ import {
     Search,
     SlidersHorizontal,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { AppShell } from "../../components/app-shell";
 import { PaginationControls } from "../../components/pagination-controls";
 import { PageHeader } from "../../components/primary-ui";
+import { apiFetch } from "../../lib/api";
 import { fetchTraces, type TraceListItem } from "../../lib/runtime";
 
 type LayoutMode = "grid" | "list";
@@ -248,21 +249,45 @@ function groupTracesBySession(traces: TraceListItem[]): TraceSessionItem[] {
     );
 }
 
-export default function TracesPage() {
+function TracesPageContent() {
     const router = useRouter();
+    const search = useSearchParams();
     const [traces, setTraces] = useState<TraceListItem[]>([]);
-    const [agentSearch, setAgentSearch] = useState("");
-    const [status, setStatus] = useState("");
-    const [timeRange, setTimeRange] = useState<TimeRange>("all");
+    const [workspaces, setWorkspaces] = useState<Array<{ id: string; name: string }>>([]);
+    const [agentSearch, setAgentSearch] = useState(search.get("agent") ?? "");
+    const [status, setStatus] = useState(search.get("status") ?? "");
+    const [timeRange, setTimeRange] = useState<TimeRange>((search.get("range") as TimeRange) || "all");
+    const [workspaceId, setWorkspaceId] = useState(search.get("workspace_id") ?? "");
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(6);
-    const [layout, setLayout] = useState<LayoutMode>("grid");
+    const [layout, setLayout] = useState<LayoutMode>(search.get("layout") === "grid" ? "grid" : "list");
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const sessionItems = useMemo(() => groupTracesBySession(traces), [traces]);
+
+    useEffect(() => {
+        let cancelled = false;
+        void apiFetch("/v1/workspaces").then(async (response) => {
+            if (!response.ok) throw new Error("Workspace options could not be loaded.");
+            const body = await response.json() as { data: Array<{ id: string; name: string }> };
+            if (!cancelled) setWorkspaces(body.data);
+        }).catch(() => undefined);
+        return () => { cancelled = true; };
+    }, []);
+
+    useEffect(() => {
+        const params = new URLSearchParams();
+        if (agentSearch.trim()) params.set("agent", agentSearch.trim());
+        if (status) params.set("status", status);
+        if (timeRange !== "all") params.set("range", timeRange);
+        if (workspaceId) params.set("workspace_id", workspaceId);
+        if (layout !== "list") params.set("layout", layout);
+        const query = params.toString();
+        router.replace(query ? `/traces?${query}` : "/traces", { scroll: false });
+    }, [agentSearch, status, timeRange, workspaceId, layout, router]);
 
     useEffect(() => {
         let cancelled = false;
@@ -274,6 +299,7 @@ export default function TracesPage() {
                 setNextCursor(null);
                 void fetchTraces({
                     agent: agentSearch.trim() || undefined,
+                    workspace_id: workspaceId || undefined,
                     status: status || undefined,
                     started_after: rangeStart(timeRange),
                 })
@@ -301,7 +327,7 @@ export default function TracesPage() {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [agentSearch, status, timeRange]);
+    }, [agentSearch, status, timeRange, workspaceId]);
 
     const totalPages = Math.max(1, Math.ceil(sessionItems.length / pageSize));
     const currentPage = Math.min(page, totalPages);
@@ -318,6 +344,7 @@ export default function TracesPage() {
             const page = await fetchTraces(
                 {
                     agent: agentSearch.trim() || undefined,
+                    workspace_id: workspaceId || undefined,
                     status: status || undefined,
                     started_after: rangeStart(timeRange),
                 },
@@ -352,16 +379,28 @@ export default function TracesPage() {
         setAgentSearch("");
         setStatus("");
         setTimeRange("all");
+        setWorkspaceId("");
+    }
+
+    function currentListUrl() {
+        const params = new URLSearchParams();
+        if (agentSearch.trim()) params.set("agent", agentSearch.trim());
+        if (status) params.set("status", status);
+        if (timeRange !== "all") params.set("range", timeRange);
+        if (workspaceId) params.set("workspace_id", workspaceId);
+        if (layout !== "list") params.set("layout", layout);
+        const query = params.toString();
+        return query ? `/traces?${query}` : "/traces";
     }
 
     function openTrace(trace: TraceSessionItem) {
-        router.push(`/traces/${trace.id}`);
+        router.push(`/traces/${trace.id}?returnTo=${encodeURIComponent(currentListUrl())}`);
     }
 
     return (
         <AppShell>
             <div className="pagination-page traces-page">
-                <PageHeader className="traces-header" title="Traces" description="Explore runs across all accessible workspaces. This view is not limited to the selected workspace." actions={<div className="traces-header-actions">
+                <PageHeader className="traces-header" title="Traces" description="Inspect execution timelines and span details across your workspaces." actions={<div className="traces-header-actions">
                         <span className="traces-count" aria-live="polite">
                             {loading && traces.length === 0 ? <strong>Loading…</strong> : error && traces.length === 0 ? <strong>Unavailable</strong> : <><strong>{summary.total}</strong> traces{loading ? " · Updating" : error ? " · Previous results" : ""}</>}
                         </span>
@@ -410,6 +449,13 @@ export default function TracesPage() {
                         />
                     </label>
                     <label className="trace-filter-select">
+                        <span>Workspace</span>
+                        <PrimarySelectCompat value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} aria-label="Filter traces by workspace">
+                            <option value="">All accessible workspaces</option>
+                            {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+                        </PrimarySelectCompat>
+                    </label>
+                    <label className="trace-filter-select">
                         <span>Status</span>
                         <PrimarySelectCompat
                             value={status}
@@ -439,9 +485,7 @@ export default function TracesPage() {
                         className="button secondary-button trace-reset-button"
                         type="button"
                         onClick={clearFilters}
-                        disabled={
-                            !agentSearch && !status && timeRange === "all"
-                        }
+                        disabled={!agentSearch && !status && !workspaceId && timeRange === "all"}
                     >
                         <RotateCcw size={14} aria-hidden="true" />
                         Reset
@@ -461,6 +505,9 @@ export default function TracesPage() {
                     </div>
                 ) : null}
                 <div className="traces-summary" aria-live="polite">
+                    <span className="traces-scope">
+                        Scope: {workspaces.find((workspace) => workspace.id === workspaceId)?.name ?? "All accessible workspaces"}
+                    </span>
                     <span>
                         {loading
                             ? "Loading traces…"
@@ -559,4 +606,8 @@ export default function TracesPage() {
             </div>
         </AppShell>
     );
+}
+
+export default function TracesPage() {
+    return <Suspense fallback={<section className="panel agent-state">Loading traces…</section>}><TracesPageContent /></Suspense>;
 }

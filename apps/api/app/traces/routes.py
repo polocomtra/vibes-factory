@@ -171,6 +171,7 @@ async def _trace_for_user(session: AsyncSession, trace_id: UUID, user: User) -> 
 async def list_traces(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    workspace_id: UUID | None = None,
     agent_id: UUID | None = None,
     session_id: UUID | None = None,
     agent: str | None = Query(default=None, min_length=1, max_length=100),
@@ -211,6 +212,8 @@ async def list_traces(
     )
     if agent_id:
         statement = statement.where(Agent.id == agent_id)
+    if workspace_id:
+        statement = statement.where(Trace.workspace_id == workspace_id)
     if session_id:
         statement = statement.where(Run.session_id == session_id)
     if agent:

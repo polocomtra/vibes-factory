@@ -17,6 +17,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ApprovalDecisionCard } from "./approval-decision-card";
+import { WorkflowOutputRenderer } from "./workflow-output-renderer";
 import { Dialog } from "./dialog";
 import { apiFetch, readApiError } from "../lib/api";
 import {
@@ -82,7 +83,7 @@ function TracePayloadSection({ title, value, compact = false, onExpand }: { titl
   const metadata = markdown ? traceMetadata(value, markdown) : [];
   return <section className={`workflow-trace-data-section${compact ? " compact" : ""}`}>
     <div className="workflow-trace-data-heading"><div><h4>{title}</h4><small>{markdown ? "Readable response" : "Structured details"}</small></div>{markdown && onExpand ? <button className="icon-button workflow-output-expand" type="button" aria-label={`Expand ${title.toLowerCase()} output`} title="Expand output" onClick={() => onExpand(title, markdown)}><Maximize2 size={15} aria-hidden="true" /></button> : null}</div>
-    <div className="workflow-trace-data-scroll">
+    <div className="workflow-trace-data-scroll" tabIndex={0} aria-label={`${title} payload`}>
       {markdown ? <article className="workflow-trace-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{markdown}</ReactMarkdown></article> : <TraceValue value={value} />}
     </div>
     {metadata.length > 0 ? <div className="workflow-trace-metadata">{metadata.map(([key, item]) => <div className="workflow-trace-metadata-card" key={key}><span>{humanizeKey(key)}</span><TraceValue value={item} /></div>)}</div> : null}
@@ -126,7 +127,7 @@ function formatDuration(durationMs: number | null) {
   return `${seconds < 10 ? seconds.toFixed(2) : seconds.toFixed(1)} s`;
 }
 
-export function WorkflowRunView({ runId, onSelectNode, onNodeRunsChange, selectedNodeKey, onClearNodeFilter }: { runId: string; onSelectNode?: (nodeKey: string) => void; onNodeRunsChange?: (nodeRuns: WorkflowNodeRun[]) => void; selectedNodeKey?: string | null; onClearNodeFilter?: () => void }) {
+export function WorkflowRunView({ runId, onSelectNode, onNodeRunsChange, selectedNodeKey, onClearNodeFilter, showOutput = true }: { runId: string; onSelectNode?: (nodeKey: string) => void; onNodeRunsChange?: (nodeRuns: WorkflowNodeRun[]) => void; selectedNodeKey?: string | null; onClearNodeFilter?: () => void; showOutput?: boolean }) {
   const [run, setRun] = useState<WorkflowRun | null>(null);
   const [events, setEvents] = useState<WorkflowEvent[]>([]);
   const [nodeRuns, setNodeRuns] = useState<WorkflowNodeRun[]>([]);
@@ -308,7 +309,7 @@ export function WorkflowRunView({ runId, onSelectNode, onNodeRunsChange, selecte
 
       {error ? <div className="form-error agent-alert" role="alert">{error}</div> : null}
 
-      <section className="workflow-output-panel" aria-labelledby="workflow-output-heading">
+      {showOutput ? <section className="workflow-output-panel" aria-labelledby="workflow-output-heading">
         <div className="workflow-output-header">
           <div>
             <span className="eyebrow">Workflow result</span>
@@ -320,9 +321,7 @@ export function WorkflowRunView({ runId, onSelectNode, onNodeRunsChange, selecte
           </div>
         </div>
         {markdown ? (
-          <article className="workflow-output-markdown">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{markdown}</ReactMarkdown>
-          </article>
+            <WorkflowOutputRenderer value={run.output} />
         ) : (
           <div className="workflow-output-empty">
             <LoaderCircle size={17} className={run.status === "RUNNING" ? "spin" : ""} />
@@ -333,7 +332,7 @@ export function WorkflowRunView({ runId, onSelectNode, onNodeRunsChange, selecte
                 : "The final response will appear here when the workflow completes."}</span>
           </div>
         )}
-      </section>
+      </section> : null}
 
       <section className="workflow-run-layout">
         <div className="workflow-run-timeline">

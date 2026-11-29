@@ -2942,6 +2942,7 @@ Query parameters:
 ```text
 agent_id
 session_id             # returns every execution trace for one session
+workspace_id           # optional; restrict to one accessible workspace
 agent          # matches agent name or slug
 status         # RUNNING | COMPLETED | FAILED
 started_after
@@ -2951,6 +2952,7 @@ cursor
 ```
 
 The response follows the standard collection contract and includes the owning agent, run/session IDs, timestamps, duration, safe input/output previews, and normalized error code. Credentials, provider secrets, and raw exceptions are never included.
+When omitted, `workspace_id` preserves the all-accessible-workspaces default.
 
 ```json
 {

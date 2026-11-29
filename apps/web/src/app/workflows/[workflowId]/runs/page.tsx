@@ -32,8 +32,14 @@ function statusIcon(status: WorkflowRunSummary["status"]) {
 function duration(run: WorkflowRunSummary) {
     if (!run.started_at) return "Not started";
     const end = run.completed_at ? new Date(run.completed_at).getTime() : Date.now();
-    return `${Math.max(0, Math.round((end - new Date(run.started_at).getTime()) / 1000))}s`;
+    const seconds = Math.max(0, Math.round((end - new Date(run.started_at).getTime()) / 1000));
+    if (seconds < 60) return `${seconds}s`;
+    const minutes = Math.floor(seconds / 60);
+    const remainder = seconds % 60;
+    return minutes < 60 ? `${minutes}m ${remainder}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
+
+const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
 export default function WorkflowRunsPage() {
     const params = useParams<{ workflowId: string }>();
@@ -101,7 +107,7 @@ export default function WorkflowRunsPage() {
                                     <span className="workflow-history-meta">
                                         <span><Clock3 size={13} aria-hidden="true" />{duration(run)}</span>
                                         <span><GitBranch size={13} aria-hidden="true" />Current: {run.current_node_name || "—"}</span>
-                                        <span>Tokens {String(run.usage.total_tokens ?? "—")}</span>
+                                        <span>Tokens {typeof run.usage.total_tokens === "number" ? numberFormat.format(run.usage.total_tokens) : "—"}</span>
                                     </span>
                                 </span>
                                 <ArrowRight size={17} aria-hidden="true" />

@@ -39,6 +39,7 @@ test("workflow nodes can be selected, added, and connected without canvas draggi
     if (url.pathname === "/v1/workflow-versions/workflow-version-audit") return route.fulfill({ json: { id: "workflow-version-audit", workflow_id: workflowId, version_number: 1, configuration: { input_schema: { type: "object", properties: { topic: { type: "string", description: "The main topic needs to research", default: "Cloud computing" } }, required: ["topic"], additionalProperties: false } }, definition } });
     if (url.pathname === `/v1/workspaces/${workspaceId}/agents`) return route.fulfill({ json: { data: [] } });
     if (url.pathname === `/v1/workspaces/${workspaceId}/tools`) return route.fulfill({ json: { data: [] } });
+    if (url.pathname === `/v1/workflows/${workflowId}/draft:validate`) return route.fulfill({ json: { valid: false, errors: [{ code: "INVALID_NODE", message: "The finish node needs an output.", node_key: "end", field: "output" }] } });
     return route.fulfill({ status: 503, json: { detail: "No fixture for this request." } });
   });
 
@@ -56,11 +57,19 @@ test("workflow nodes can be selected, added, and connected without canvas draggi
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: /Condition: Condition/ })).toBeVisible();
 
-  await page.getByLabel("Connection source node").selectOption({ label: "Condition: Condition" });
-  await page.getByLabel("Connection source branch").selectOption("true");
-  await page.getByLabel("Connection target node").selectOption("end");
+  await page.getByRole("combobox", { name: "Connection source node" }).click();
+  await page.getByRole("option", { name: "Condition: Condition", exact: true }).click();
+  await page.getByRole("combobox", { name: "Connection source branch" }).click();
+  await page.getByRole("option", { name: "True branch", exact: true }).click();
+  await page.getByRole("combobox", { name: "Connection target node" }).click();
+  await page.getByRole("option", { name: "End: Finish", exact: true }).click();
   await page.getByRole("button", { name: "Connect nodes" }).click();
   await expect(page.getByRole("status").getByText("Connected Condition to Finish.")).toBeVisible();
+  await page.getByRole("button", { name: "Validate" }).click();
+  const validationSummary = page.getByRole("region", { name: "Workflow validation issues" });
+  await expect(validationSummary.getByRole("button", { name: /Finish: output/ })).toBeVisible();
+  await validationSummary.getByRole("button", { name: /Finish: output/ }).click();
+  await expect(page.locator(".workflow-inspector-heading strong")).toHaveText("Finish");
 });
 
 test("workflow settings add input rows, space assistant fields, and keep the diagram reachable", async ({ page }) => {
@@ -100,7 +109,10 @@ test("workflow settings add input rows, space assistant fields, and keep the dia
 
   await page.goto(`/workflows/${workflowId}`);
   await expect(page.getByRole("button", { name: "Chat" })).toBeVisible();
-  const settingsPanels = page.locator("details.workflow-budget-settings");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settingsDrawer = page.getByRole("dialog", { name: "Settings" });
+  await expect(settingsDrawer).toBeVisible();
+  const settingsPanels = settingsDrawer.locator("details.workflow-budget-settings");
   await settingsPanels.nth(0).locator("summary").click();
   await page.getByRole("button", { name: "Add input" }).click();
   const fieldName = page.getByLabel("Field 1 name");
@@ -121,11 +133,13 @@ test("workflow settings add input rows, space assistant fields, and keep the dia
   await expect(settingsPanels.nth(0).locator("summary .workflow-panel-chevron")).toBeVisible();
 
   await settingsPanels.nth(1).locator("summary").click();
-  await expect(page.locator(".workflow-chat-assistant-fields > label").first()).toHaveCSS("row-gap", "8px");
+  await expect(settingsDrawer.locator(".workflow-chat-assistant-fields > label").first()).toHaveCSS("row-gap", "8px");
 
-  await page.getByRole("button", { name: "Expand Run Settings" }).click();
-  await expect(page.getByRole("button", { name: "Collapse Run Settings" })).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByLabel("Total tokens")).toBeVisible();
+  await settingsDrawer.getByRole("button", { name: "Expand Run Settings" }).click();
+  await expect(settingsDrawer.getByRole("button", { name: "Collapse Run Settings" })).toHaveAttribute("aria-expanded", "true");
+  await expect(settingsDrawer.getByLabel("Total tokens")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settingsDrawer).toBeHidden();
   const diagram = page.locator(".workflow-canvas-wrap");
   await diagram.scrollIntoViewIfNeeded();
   await expect(diagram).toBeInViewport();
@@ -142,6 +156,14 @@ test("workflow settings add input rows, space assistant fields, and keep the dia
     const editorWidth = await page.locator(".workflow-editor-shell").evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }));
     expect(editorWidth.scrollWidth).toBeLessThanOrEqual(editorWidth.clientWidth);
   }
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole("button", { name: "Nodes" }).click();
+  await expect(page.locator(".workflow-palette")).toBeVisible();
+  await page.getByRole("button", { name: "Inspector", exact: true }).click();
+  await expect(page.locator(".workflow-inspector")).toBeVisible();
+  await page.getByRole("button", { name: "Inspector", exact: true }).click();
+  await page.getByRole("button", { name: "Nodes" }).click();
 
   await page.getByRole("button", { name: "Run", exact: true }).click();
   const runDialog = page.getByRole("dialog", { name: "Provide workflow input" });

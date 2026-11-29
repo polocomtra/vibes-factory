@@ -2229,6 +2229,13 @@ Details
 Logs
 ```
 
+Trace navigation defaults to a compact operational list and retains a grid
+option. Show the current workspace scope and allow an optional workspace filter;
+the default scope includes all accessible workspaces. Preserve trace filters
+when opening a detail view and returning to the list. Keep payload regions
+keyboard-scrollable. Render readable output and a normalized error summary,
+with raw payloads available on demand.
+
 ---
 
 # 56. Trace Node Colors
@@ -2359,6 +2366,19 @@ edges
 
 zoom controls
 ```
+
+Keep the canvas, node palette, and inspector as the primary composition. Put
+workflow inputs, chat assistant settings, and run limits in a settings drawer.
+Fit the graph once node measurements are available on first load, then preserve
+the user's viewport during edits. Provide a visible Fit control alongside zoom
+controls. On mobile, prioritize the canvas and open the palette and inspector
+as accessible sheets. Keep node-list selection and connection forms available
+for keyboard users. Show validation beside affected nodes and in a navigable
+summary.
+
+Below 1200px, workflow chat separates Conversation and Execution into
+accessible tabs. Render one answer in Conversation; keep the graph, node
+inspection, inputs, and raw payloads available in Execution on demand.
 
 Dark theme dot grid:
 
