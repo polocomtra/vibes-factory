@@ -1,5 +1,8 @@
 "use client";
 
+import { PrimarySelectCompat } from "./primary-select";
+import { Dialog } from "./dialog";
+
 import { addEdge, Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, Handle, Position, applyEdgeChanges, applyNodeChanges, type Connection, type Edge, type Node, type NodeProps, type OnEdgesChange, type OnNodesChange, type ReactFlowInstance } from "@xyflow/react";
 import dagre from "@dagrejs/dagre";
 import { Braces, Check, ChevronDown, CircleAlert, Database, GitBranch, Info, LayoutGrid, LoaderCircle, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Play, Plus, Save, Search, Settings2, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
@@ -327,14 +330,6 @@ export function WorkflowEditor({ workflowId, workspaceId, initialDraft, latestVe
   }, []);
 
   useEffect(() => setDefinition((current) => toDefinition(nodes, edges, current)), [nodes, edges]);
-  useEffect(() => {
-    if (!runInputOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) setRunInputOpen(false);
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [busy, runInputOpen]);
   const activeNode = nodes.find((node) => node.id === selected);
   const connectionSource = nodes.find((node) => node.id === connectionSourceId);
   const sourceHandles = connectionSource?.data.type === "CONDITION"
@@ -831,14 +826,15 @@ export function WorkflowEditor({ workflowId, workspaceId, initialDraft, latestVe
         </section>
         <fieldset className="workflow-accessible-connect">
           <legend>Connect nodes</legend>
-          <label>From node<select aria-label="Connection source node" value={connectionSourceId} onChange={(event) => { setConnectionSourceId(event.target.value); setConnectionSourceHandle(""); }}><option value="">Choose a source node</option>{nodes.filter((node) => node.data.type !== "END").map((node) => <option key={node.id} value={node.id}>{typeLabels[node.data.type]}: {node.data.label}</option>)}</select></label>
-          {sourceHandles.length ? <label>Output branch<select aria-label="Connection source branch" value={connectionSourceHandle} onChange={(event) => setConnectionSourceHandle(event.target.value)}><option value="">Choose a branch</option>{sourceHandles.map((handle) => <option key={handle.value} value={handle.value}>{handle.label}</option>)}</select></label> : null}
-          <label>To node<select aria-label="Connection target node" value={connectionTargetId} onChange={(event) => setConnectionTargetId(event.target.value)}><option value="">Choose a target node</option>{nodes.filter((node) => node.id !== connectionSourceId && node.data.type !== "START").map((node) => <option key={node.id} value={node.id}>{typeLabels[node.data.type]}: {node.data.label}</option>)}</select></label>
+          <label>From node<PrimarySelectCompat aria-label="Connection source node" value={connectionSourceId} onChange={(event) => { setConnectionSourceId(event.target.value); setConnectionSourceHandle(""); }}><option value="">Choose a source node</option>{nodes.filter((node) => node.data.type !== "END").map((node) => <option key={node.id} value={node.id}>{typeLabels[node.data.type]}: {node.data.label}</option>)}</PrimarySelectCompat></label>
+          {sourceHandles.length ? <label>Output branch<PrimarySelectCompat aria-label="Connection source branch" value={connectionSourceHandle} onChange={(event) => setConnectionSourceHandle(event.target.value)}><option value="">Choose a branch</option>{sourceHandles.map((handle) => <option key={handle.value} value={handle.value}>{handle.label}</option>)}</PrimarySelectCompat></label> : null}
+          <label>To node<PrimarySelectCompat aria-label="Connection target node" value={connectionTargetId} onChange={(event) => setConnectionTargetId(event.target.value)}><option value="">Choose a target node</option>{nodes.filter((node) => node.id !== connectionSourceId && node.data.type !== "START").map((node) => <option key={node.id} value={node.id}>{typeLabels[node.data.type]}: {node.data.label}</option>)}</PrimarySelectCompat></label>
           <button className="button secondary-button" type="button" onClick={connectNodesFromList} disabled={!connectionSourceId || !connectionTargetId || connectionSourceId === connectionTargetId || (sourceHandles.length > 0 && !connectionSourceHandle)}>Connect nodes</button>
         </fieldset>
       </div>
     </details>
-    {runInputOpen ? <div className="modal-backdrop" role="presentation"><section className="modal-dialog workflow-run-input-dialog" role="dialog" aria-modal="true" aria-labelledby="workflow-run-input-heading">
+    <Dialog open={runInputOpen} onClose={() => setRunInputOpen(false)} dismissDisabled={busy} className="workflow-run-input-dialog-host" labelledBy="workflow-run-input-heading">
+      <section className="modal-dialog workflow-run-input-dialog">
       <div className="modal-heading"><div><span className="eyebrow">Run workflow</span><h2 id="workflow-run-input-heading">Provide workflow input</h2><p className="panel-copy">{runInputSchemaDefined ? "These values follow the input contract published with this workflow version." : "These fields become the input object available to Start and Agent nodes."}</p></div><button className="icon-button modal-close" type="button" onClick={() => setRunInputOpen(false)} aria-label="Close workflow input dialog"><X size={17} aria-hidden="true" /></button></div>
       <form className="modal-form" onSubmit={(event) => { event.preventDefault(); void executeRun(); }}>
         <div className="workflow-input-list">{runInputFields.map((field) => <div className={`workflow-input-row${runInputSchemaDefined ? " is-schema-defined" : ""}`} key={field.id}>
@@ -851,6 +847,7 @@ export function WorkflowEditor({ workflowId, workspaceId, initialDraft, latestVe
         {!runInputSchemaDefined ? <><button className="text-button workflow-input-add" type="button" onClick={addRunInputField}><Plus size={14} aria-hidden="true" />Add input field</button><small className="workflow-helper">Values are converted to JSON before the run starts.</small></> : null}
         <div className="modal-actions"><button className="button subtle-button" type="button" onClick={() => setRunInputOpen(false)}>Cancel</button><button className="button primary-button" type="submit" disabled={busy}><Play size={15} aria-hidden="true" />Start run</button></div>
       </form>
-    </section></div> : null}
+      </section>
+    </Dialog>
   </div></ReactFlowProvider>;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { PrimarySelectCompat } from "../../components/primary-select";
+
 import {
     Bot,
     CalendarDays,
@@ -417,7 +419,7 @@ export default function TracesPage() {
                     </label>
                     <label className="trace-filter-select">
                         <span>Status</span>
-                        <select
+                        <PrimarySelectCompat
                             value={status}
                             onChange={(event) => setStatus(event.target.value)}
                         >
@@ -425,11 +427,11 @@ export default function TracesPage() {
                             <option value="COMPLETED">Completed</option>
                             <option value="FAILED">Failed</option>
                             <option value="RUNNING">Running</option>
-                        </select>
+                        </PrimarySelectCompat>
                     </label>
                     <label className="trace-filter-select">
                         <span>Time range</span>
-                        <select
+                        <PrimarySelectCompat
                             value={timeRange}
                             onChange={(event) =>
                                 setTimeRange(event.target.value as TimeRange)
@@ -439,7 +441,7 @@ export default function TracesPage() {
                             <option value="24h">Last 24 hours</option>
                             <option value="7d">Last 7 days</option>
                             <option value="30d">Last 30 days</option>
-                        </select>
+                        </PrimarySelectCompat>
                     </label>
                     <button
                         className="button secondary-button trace-reset-button"

@@ -61,7 +61,7 @@ function run(status: "RUNNING" | "COMPLETED" = "RUNNING") {
     input: { topic: "AI orchestration frameworks" },
     variables: {},
     node_outputs: {},
-    output: status === "COMPLETED" ? { markdown: "## Findings\n\nPython frameworks include LangGraph and LlamaIndex." } : null,
+    output: status === "COMPLETED" ? { output: { value: "## Findings\n\nPython frameworks include LangGraph and LlamaIndex." } } : null,
     usage: {},
     execution_budget: {},
     error: null,
@@ -160,6 +160,10 @@ test("workflow chat collects intent, queues a run, and renders its output", asyn
 
   currentRunStatus = "COMPLETED";
   await expect(conversation.getByText("LangGraph and LlamaIndex")).toBeVisible({ timeout: 5000 });
+  const outputPanel = execution.getByRole("region", { name: "Output" });
+  await expect(outputPanel.getByText("LangGraph and LlamaIndex")).toBeVisible({ timeout: 5000 });
+  await conversation.getByRole("button", { name: "Copy output" }).click();
+  await expect(conversation.getByRole("button", { name: "Copied" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New activity · scroll to latest" })).toBeHidden();
   await expect(execution.locator(".workflow-run-summary")).toContainText("COMPLETED", { timeout: 5000 });
   await page.evaluate(() => window.scrollTo(0, 0));

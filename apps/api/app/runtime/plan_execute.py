@@ -202,11 +202,15 @@ class PlanAndExecute:
     def __init__(self, runtime: Any) -> None:
         self.runtime = runtime
 
-    @staticmethod
     async def _await_interruptible(
-        operation: Awaitable[Any], execution_context: Any
+        self,
+        operation: Awaitable[Any],
+        execution_context: Any,
+        *,
+        run: Run,
+        interrupt_on_cancel: bool = True,
     ) -> Any:
-        """Poll cancellation and absolute budget while awaiting provider/tool I/O."""
+        """Poll budget and, when safe, cancellation while awaiting I/O."""
         task: asyncio.Future[Any] = asyncio.ensure_future(operation)
         try:
             while not task.done():
@@ -214,6 +218,15 @@ class PlanAndExecute:
                 done, _ = await asyncio.wait({task}, timeout=0.5)
                 if done:
                     break
+                if interrupt_on_cancel and await self.runtime.cancellation_requested(
+                    run.id, run.workspace_id
+                ):
+                    raise RuntimeExecutionError(
+                        "RUN_CANCELLED",
+                        "The execution was cancelled.",
+                        status_code=409,
+                        details={"reason": "cancel_requested"},
+                    )
             execution_context.remaining_seconds()
             return task.result()
         except BaseException:
@@ -1550,6 +1563,8 @@ class PlanAndExecute:
                         state=state,
                     ),
                     state.execution_context,
+                    run=run,
+                    interrupt_on_cancel=False,
                 )
                 from ..model_providers.contracts import ModelMessage
                 from .budget import estimate_model_request
@@ -1773,6 +1788,7 @@ class PlanAndExecute:
                 self._await_interruptible(
                     cast(ModelProvider, provider).generate(model_request, api_key),
                     state.execution_context,
+                    run=run,
                 ),
                 timeout=timeout,
             )

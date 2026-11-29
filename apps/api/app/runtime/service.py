@@ -5,10 +5,12 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import structlog
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..config import get_settings
 from ..credentials.service import DatabaseCredentialResolver
+from ..db import SessionFactory
 from ..guardrails.contracts import (
     GuardrailContext,
     GuardrailDecision,
@@ -75,8 +77,10 @@ class AgentRuntime:
         context_builder: ContextBuilder | None = None,
         tool_pipeline: ToolExecutionPipeline | None = None,
         embedding_provider: EmbeddingProvider | None = None,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
         self.session = session
+        self.session_factory = session_factory or SessionFactory
         self.registry = registry
         self.model_access = ModelAccessResolver(session, registry)
         self.context_builder = context_builder or ContextBuilder()
@@ -97,6 +101,17 @@ class AgentRuntime:
         self.stream_execution = StreamExecution(self)
         self.tool_executor = ToolBatchExecutor(self)
         self.guardrail_engine = GuardrailEngine()
+
+    async def cancellation_requested(self, run_id: UUID, workspace_id: UUID) -> bool:
+        """Read a run's cancellation flag without borrowing its execution session."""
+        async with self.session_factory() as session:
+            requested_at = await session.scalar(
+                select(Run.cancellation_requested_at).where(
+                    Run.id == run_id,
+                    Run.workspace_id == workspace_id,
+                )
+            )
+        return requested_at is not None
 
     async def _model_provider_and_key(
         self, request: AgentRunRequest, *, streaming: bool = False

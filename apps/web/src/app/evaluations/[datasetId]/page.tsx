@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppShell } from "../../../components/app-shell";
+import { Dialog } from "../../../components/dialog";
 import { PrimarySelect } from "../../../components/primary-select";
 import { PrimaryTextArea, PrimaryTextInput } from "../../../components/primary-text-field";
 import { apiFetch, readApiError } from "../../../lib/api";
@@ -384,8 +385,8 @@ export default function EvaluationDatasetPage() {
         </>}
       </section>
 
-      {addCaseOpen ? <div className="modal-backdrop evaluation-modal-backdrop evaluation-case-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingCase) setAddCaseOpen(false); }}>
-        <section ref={caseModalRef} className="modal-dialog evaluation-create-modal evaluation-case-modal" role="dialog" aria-modal="true" aria-labelledby="evaluation-case-title" aria-describedby="evaluation-case-description" aria-busy={savingCase}>
+      <Dialog open={addCaseOpen} onClose={() => setAddCaseOpen(false)} dismissDisabled={savingCase} closeOnBackdrop className="legacy-modal-host evaluation-modal-backdrop evaluation-case-modal-backdrop" labelledBy="evaluation-case-title" describedBy="evaluation-case-description">
+        <section ref={caseModalRef} className="modal-dialog evaluation-create-modal evaluation-case-modal" aria-busy={savingCase}>
           <header className="modal-heading"><div><p className="panel-kicker">Dataset design</p><h2 id="evaluation-case-title">Add a test case</h2><p id="evaluation-case-description" className="panel-copy">Write a realistic question, then add any checks that should stay consistent across agent versions.</p></div><button ref={closeCaseModalRef} className="icon-button modal-close" type="button" aria-label="Close add test case dialog" disabled={savingCase} onClick={() => setAddCaseOpen(false)}><X size={16} aria-hidden="true" /></button></header>
           {caseError ? <div className="form-error evaluation-modal-error" role="alert" aria-live="polite">{caseError}</div> : null}
           <form className="modal-form evaluation-modal-form evaluation-case-modal-form" onSubmit={(event) => void handleAddCase(event)}>
@@ -398,9 +399,9 @@ export default function EvaluationDatasetPage() {
             <div className="modal-actions"><button className="button secondary-button" type="button" disabled={savingCase} onClick={() => setAddCaseOpen(false)}>Cancel</button><button className="button primary-button" type="submit" disabled={savingCase || !input.trim()}>{savingCase ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}{savingCase ? "Adding…" : "Add test case"}</button></div>
           </form>
         </section>
-      </div> : null}
-      {comparisonModalOpen && comparison ? <div className="modal-backdrop evaluation-modal-backdrop evaluation-compare-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setComparisonModalOpen(false); }}>
-        <section ref={comparisonModalRef} className="modal-dialog evaluation-compare-modal" role="dialog" aria-modal="true" aria-labelledby="evaluation-comparison-modal-title" aria-describedby="evaluation-comparison-modal-description">
+      </Dialog>
+      <Dialog open={comparisonModalOpen && Boolean(comparison)} onClose={() => setComparisonModalOpen(false)} closeOnBackdrop className="legacy-modal-host evaluation-modal-backdrop evaluation-compare-modal-backdrop" labelledBy="evaluation-comparison-modal-title" describedBy="evaluation-comparison-modal-description">
+        {comparison ? <section ref={comparisonModalRef} className="modal-dialog evaluation-compare-modal">
           <header className="modal-heading evaluation-comparison-modal-heading"><div><p className="panel-kicker">Run comparison</p><h2 id="evaluation-comparison-modal-title">Detailed comparison</h2><p id="evaluation-comparison-modal-description" className="panel-copy">Compare the actual results for each quality criterion. A change is measured from the baseline run to the candidate run.</p></div><button ref={closeComparisonModalRef} className="icon-button modal-close" type="button" aria-label="Close detailed comparison" onClick={() => setComparisonModalOpen(false)}><X size={16} aria-hidden="true" /></button></header>
           <div className="evaluation-comparison-run-legend" aria-label="Runs being compared">
             <span className="evaluation-comparison-run-chip baseline"><i aria-hidden="true" /><span><strong>Baseline</strong><small>{selectedBaselineRun ? new Date(selectedBaselineRun.created_at).toLocaleString() : "Earlier run"}</small></span></span>
@@ -411,8 +412,8 @@ export default function EvaluationDatasetPage() {
             {comparisonMetrics.map((metric) => <ComparisonChart key={metric.key} metric={metric} baseline={comparison.baseline.metrics[metric.key]} candidate={comparison.candidate.metrics[metric.key]} />)}
           </div>
           <footer className="evaluation-comparison-modal-footer"><span>“No data” means that metric was not recorded for one or both runs.</span><button className="button secondary-button" type="button" onClick={() => setComparisonModalOpen(false)}>Close</button></footer>
-        </section>
-      </div> : null}
+        </section> : null}
+      </Dialog>
     </>}</div></AppShell>;
 }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { PrimarySelectCompat } from "../../components/primary-select";
+
 import {
     AlertCircle,
     CheckCircle2,
@@ -29,6 +31,7 @@ import {
 } from "react";
 
 import { AppShell } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
 import { DeleteAction } from "../../components/delete-action";
 import { PaginationControls } from "../../components/pagination-controls";
 import { apiFetch, readApiError } from "../../lib/api";
@@ -322,8 +325,6 @@ export default function MCPServersPage() {
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
     const [formError, setFormError] = useState("");
-    const dialogRef = useRef<HTMLDivElement>(null);
-    const triggerRef = useRef<HTMLElement | null>(null);
     const [form, setForm] = useState({
         name: "",
         endpoint: "",
@@ -408,22 +409,6 @@ export default function MCPServersPage() {
             return next;
         });
     }, [tools]);
-
-    useEffect(() => {
-        if (!modal && !bulkImportOpen) return;
-        const previous = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        const timer = window.setTimeout(
-            () =>
-                dialogRef.current?.querySelector<HTMLElement>("input")?.focus(),
-            0,
-        );
-        return () => {
-            window.clearTimeout(timer);
-            document.body.style.overflow = previous;
-            triggerRef.current?.focus();
-        };
-    }, [bulkImportOpen, modal]);
 
     const filteredTools = useMemo(
         () =>
@@ -660,7 +645,6 @@ export default function MCPServersPage() {
                     selectedImportIds.has(tool.id)),
         );
         if (selectedTools.length === 0) return;
-        triggerRef.current = document.activeElement as HTMLElement;
         setBulkImportEntries(buildBulkImportEntries(selectedTools));
         setBulkProgress({ completed: 0, total: selectedTools.length });
         setFormError("");
@@ -758,7 +742,6 @@ export default function MCPServersPage() {
     }
 
     function openImport(tool: MCPTool) {
-        triggerRef.current = document.activeElement as HTMLElement;
         setSelectedTool(tool);
         setImportForm({
             name: tool.title || tool.remote_name,
@@ -807,8 +790,6 @@ export default function MCPServersPage() {
                         className="button primary-button"
                         type="button"
                         onClick={() => {
-                            triggerRef.current =
-                                document.activeElement as HTMLElement;
                             setEditingServer(null);
                             resetServerForm();
                             setModal("create");
@@ -1310,7 +1291,7 @@ export default function MCPServersPage() {
                                                 {tool.latest_imported_tool_version_id &&
                                                 agents.length ? (
                                                     <>
-                                                        <select
+                                                        <PrimarySelectCompat
                                                             className="primary-select"
                                                             aria-label={`Choose an agent for ${tool.remote_name}`}
                                                             value={attachAgent}
@@ -1340,7 +1321,7 @@ export default function MCPServersPage() {
                                                                     </option>
                                                                 ),
                                                             )}
-                                                        </select>
+                                                        </PrimarySelectCompat>
                                                         <button
                                                             className="button tertiary-button"
                                                             type="button"
@@ -1371,20 +1352,9 @@ export default function MCPServersPage() {
                     </aside>
                 ) : null}
 
-                {modal ? (
-                    <div
-                        className="modal-backdrop"
-                        role="presentation"
-                        onMouseDown={(event) => {
-                            if (event.target === event.currentTarget && !busy)
-                                setModal(null);
-                        }}
-                    >
+                <Dialog open={Boolean(modal)} onClose={() => setModal(null)} dismissDisabled={Boolean(busy)} closeOnBackdrop className="legacy-modal-host" labelledBy="mcp-modal-title">
                         <div
                             className="modal-dialog mcp-modal"
-                            ref={dialogRef}
-                            role="dialog"
-                            aria-modal="true"
                             aria-labelledby="mcp-modal-title"
                         >
                             <button
@@ -1870,22 +1840,10 @@ export default function MCPServersPage() {
                                 </form>
                             )}
                         </div>
-                    </div>
-                ) : null}
-                {bulkImportOpen ? (
-                    <div
-                        className="modal-backdrop"
-                        role="presentation"
-                        onMouseDown={(event) => {
-                            if (event.target === event.currentTarget && !busy)
-                                setBulkImportOpen(false);
-                        }}
-                    >
+                </Dialog>
+                <Dialog open={bulkImportOpen} onClose={() => setBulkImportOpen(false)} dismissDisabled={Boolean(busy)} closeOnBackdrop className="legacy-modal-host" labelledBy="bulk-import-title">
                         <div
                             className="modal-dialog mcp-modal mcp-bulk-import-modal"
-                            ref={dialogRef}
-                            role="dialog"
-                            aria-modal="true"
                             aria-labelledby="bulk-import-title"
                         >
                             <button
@@ -2025,8 +1983,7 @@ export default function MCPServersPage() {
                                 </footer>
                             </form>
                         </div>
-                    </div>
-                ) : null}
+                </Dialog>
             </div>
         </AppShell>
     );

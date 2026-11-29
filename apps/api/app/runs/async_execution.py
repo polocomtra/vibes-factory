@@ -12,10 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..model_providers.registry import ModelProviderRegistry
 from ..models import (
-    AgentPlan,
-    AgentPlanTask,
-    PlanStatus,
-    PlanTaskStatus,
     Run,
     RunEvent,
     RunStatus,
@@ -207,35 +203,9 @@ async def mark_unsafe_resume(
         **run.metadata_json,
         "error_details": {"reason": reason},
     }
-    plans = list(
-        (
-            await session.scalars(
-                select(AgentPlan).where(
-                    AgentPlan.run_id == run.id,
-                    AgentPlan.workspace_id == run.workspace_id,
-                )
-            )
-        ).all()
-    )
-    for plan in plans:
-        plan.status = PlanStatus.FAILED
-    active_tasks = (
-        list(
-            (
-                await session.scalars(
-                    select(AgentPlanTask).where(
-                        AgentPlanTask.plan_id.in_([plan.id for plan in plans]),
-                        AgentPlanTask.status == PlanTaskStatus.RUNNING,
-                    )
-                )
-            ).all()
-        )
-        if plans
-        else []
-    )
-    for task in active_tasks:
-        task.status = PlanTaskStatus.FAILED
-        task.result = {"error_code": "RUN_RESUME_UNSAFE"}
+    from ..runtime.plan_store import terminalize_incomplete_plan
+
+    await terminalize_incomplete_plan(session, run, error_code="RUN_RESUME_UNSAFE")
     await session.execute(
         update(Span)
         .where(Span.run_id == run.id, Span.status == SpanStatus.RUNNING)

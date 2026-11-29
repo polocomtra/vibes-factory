@@ -42,6 +42,46 @@ class StreamExecution:
     def __init__(self, runtime: Any) -> None:
         self.runtime = runtime
 
+    async def _provider_events(
+        self, provider: Any, request: Any, api_key: str, run: Any
+    ) -> AsyncIterator[Any]:
+        """Read provider chunks while polling cancellation through a short DB session.
+
+        Polling never borrows the execution session, so no transaction lock is held
+        while the provider waits for its next chunk.
+        """
+        iterator = provider.stream(request, api_key).__aiter__()
+        pending: asyncio.Task[Any] | None = None
+        try:
+            while True:
+                pending = asyncio.create_task(anext(iterator))
+                done, _ = await asyncio.wait({pending}, timeout=0.25)
+                while not done:
+                    if await self.runtime.cancellation_requested(
+                        run.id, run.workspace_id
+                    ):
+                        pending.cancel()
+                        await asyncio.gather(pending, return_exceptions=True)
+                        raise RuntimeExecutionError(
+                            "RUN_CANCELLED",
+                            "The execution was cancelled.",
+                            status_code=409,
+                            details={"reason": "cancel_requested"},
+                        )
+                    done, _ = await asyncio.wait({pending}, timeout=0.25)
+                try:
+                    event = pending.result()
+                except StopAsyncIteration:
+                    return
+                yield event
+        finally:
+            if pending is not None and not pending.done():
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
+            close = getattr(iterator, "aclose", None)
+            if close is not None:
+                await close()
+
     async def execute(
         self,
         request: AgentRunRequest,
@@ -247,8 +287,11 @@ class StreamExecution:
                 final_response = None
                 final_iteration_text = []
                 async with asyncio.timeout(remaining):
-                    async for event in cast(StreamingModelProvider, provider).stream(
-                        stream_request, api_key
+                    async for event in self._provider_events(
+                        cast(StreamingModelProvider, provider),
+                        stream_request,
+                        api_key,
+                        run,
                     ):
                         if event.type == "text_delta":
                             if event.text:

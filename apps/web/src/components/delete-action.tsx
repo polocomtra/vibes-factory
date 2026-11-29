@@ -1,4 +1,5 @@
 import { LoaderCircle, Trash2 } from "lucide-react";
+import { PrimaryButton, PrimaryIconButton } from "./primary-ui";
 
 type DeleteActionProps = {
     label: string;
@@ -24,17 +25,17 @@ export function DeleteAction({
                 <button className="text-button" type="button" onClick={onCancel} disabled={busy}>
                     Cancel
                 </button>
-                <button className="button danger-button" type="button" onClick={onConfirm} disabled={busy}>
+                <PrimaryButton variant="danger" type="button" onClick={onConfirm} disabled={busy}>
                     {busy ? <LoaderCircle className="spin" size={13} aria-hidden="true" /> : null}
                     {busy ? "Deleting…" : "Delete"}
-                </button>
+                </PrimaryButton>
             </div>
         );
     }
 
     return (
-        <button className="icon-button danger-icon resource-delete-button" type="button" aria-label={`Delete ${label}`} onClick={onRequest}>
+        <PrimaryIconButton className="danger-icon resource-delete-button" type="button" label={`Delete ${label}`} onClick={onRequest}>
             <Trash2 size={15} aria-hidden="true" />
-        </button>
+        </PrimaryIconButton>
     );
 }

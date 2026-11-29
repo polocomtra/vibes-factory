@@ -28,6 +28,8 @@ import {
 } from "lucide-react";
 
 import { AppShell } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
+import { PrimaryTabs } from "../../components/primary-tabs";
 import { PrimarySelect, type PrimarySelectOption } from "../../components/primary-select";
 import { PrimaryTextInput } from "../../components/primary-text-field";
 import { apiFetch, readApiError } from "../../lib/api";
@@ -520,37 +522,6 @@ export default function SettingsPage() {
         window.setTimeout(() => window.location.reload(), 250);
     }
 
-    function handleSettingsTabKeyDown(
-        event: ReactKeyboardEvent<HTMLButtonElement>,
-        currentTab: SettingsTab,
-    ) {
-        const tabButtons = Array.from(
-            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                '[role="tab"]:not(:disabled)',
-            ) ?? [],
-        );
-        const currentIndex = tabButtons.findIndex(
-            (button) => button.dataset.settingsTab === currentTab,
-        );
-        let nextIndex = currentIndex;
-        if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-            nextIndex = (currentIndex + 1) % tabButtons.length;
-        } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-            nextIndex = (currentIndex - 1 + tabButtons.length) % tabButtons.length;
-        } else if (event.key === "Home") {
-            nextIndex = 0;
-        } else if (event.key === "End") {
-            nextIndex = tabButtons.length - 1;
-        } else {
-            return;
-        }
-        event.preventDefault();
-        const nextButton = tabButtons[nextIndex];
-        const nextTab = nextButton?.dataset.settingsTab as SettingsTab | undefined;
-        nextButton?.focus();
-        if (nextTab) selectSettingsTab(nextTab);
-    }
-
     async function addMember(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!selectedId || !isOwner) return;
@@ -690,42 +661,34 @@ export default function SettingsPage() {
             ) : null}
 
             <div className="settings-layout">
-                <div
+                <PrimaryTabs
+                    id="settings"
+                    label="Workspace settings"
+                    value={activeTab}
+                    orientation="vertical"
                     className="settings-tabs"
-                    role="tablist"
-                    aria-label="Workspace settings"
-                    aria-orientation="vertical"
-                >
-                    {settingsTabs.map((tab) => {
+                    onChange={(tab) => selectSettingsTab(tab as SettingsTab)}
+                    items={settingsTabs.map((tab) => {
                         const TabIcon = tab.icon;
-                        return (
-                            <button
-                                id={`settings-tab-${tab.id}`}
-                                data-settings-tab={tab.id}
-                                className={`settings-tab${activeTab === tab.id ? " active" : ""}`}
-                                key={tab.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={activeTab === tab.id}
-                                aria-controls={`settings-panel-${tab.id}`}
-                                tabIndex={activeTab === tab.id ? 0 : -1}
-                                disabled={tab.id !== "workspace" && !selectedId}
-                                onClick={() => selectSettingsTab(tab.id)}
-                                onKeyDown={(event) =>
-                                    handleSettingsTabKeyDown(event, tab.id)
-                                }
-                            >
-                                <span className="settings-tab-icon">
-                                    <TabIcon size={16} aria-hidden="true" />
-                                </span>
-                                <span className="settings-tab-copy">
-                                    <strong>{tab.label}</strong>
-                                    <small>{tab.description}</small>
-                                </span>
-                            </button>
-                        );
+                        return {
+                            value: tab.id,
+                            ariaLabel: tab.label,
+                            className: `settings-tab${activeTab === tab.id ? " active" : ""}`,
+                            disabled: tab.id !== "workspace" && !selectedId,
+                            label: (
+                                <>
+                                    <span className="settings-tab-icon">
+                                        <TabIcon size={16} aria-hidden="true" />
+                                    </span>
+                                    <span className="settings-tab-copy">
+                                        <strong>{tab.label}</strong>
+                                        <small>{tab.description}</small>
+                                    </span>
+                                </>
+                            ),
+                        };
                     })}
-                </div>
+                />
 
                 <div className="settings-content">
                     {loading ? (
@@ -1329,19 +1292,10 @@ export default function SettingsPage() {
             </div>
 
             {isCreateModalOpen ? (
-                <div
-                    className="modal-backdrop"
-                    role="presentation"
-                    onMouseDown={(event) => {
-                        if (event.target === event.currentTarget)
-                            setIsCreateModalOpen(false);
-                    }}
-                >
+                <Dialog open onClose={() => setIsCreateModalOpen(false)} closeOnBackdrop className="legacy-modal-host" labelledBy="create-workspace-title">
                     <div
                         ref={createWorkspaceDialogRef}
                         className="modal-dialog"
-                        role="dialog"
-                        aria-modal="true"
                         aria-labelledby="create-workspace-title"
                         onKeyDown={handleCreateModalKeyDown}
                     >
@@ -1424,27 +1378,14 @@ export default function SettingsPage() {
                             </div>
                         </form>
                     </div>
-                </div>
+                </Dialog>
             ) : null}
 
             {isAddMemberModalOpen ? (
-                <div
-                    className="modal-backdrop"
-                    role="presentation"
-                    onMouseDown={(event) => {
-                        if (
-                            event.target === event.currentTarget &&
-                            memberBusyId !== "add-member"
-                        ) {
-                            setIsAddMemberModalOpen(false);
-                        }
-                    }}
-                >
+                <Dialog open onClose={() => setIsAddMemberModalOpen(false)} dismissDisabled={memberBusyId === "add-member"} closeOnBackdrop className="legacy-modal-host" labelledBy="add-member-title" describedBy="add-member-description">
                     <div
                         ref={addMemberDialogRef}
                         className="modal-dialog"
-                        role="dialog"
-                        aria-modal="true"
                         aria-labelledby="add-member-title"
                         aria-describedby="add-member-description"
                         onKeyDown={handleAddMemberModalKeyDown}
@@ -1529,26 +1470,14 @@ export default function SettingsPage() {
                             </div>
                         </form>
                     </div>
-                </div>
+                </Dialog>
             ) : null}
 
             {credentialModal ? (
-                <div
-                    className="modal-backdrop"
-                    role="presentation"
-                    onMouseDown={(event) => {
-                        if (
-                            event.target === event.currentTarget &&
-                            !credentialModalBusy
-                        )
-                            closeCredentialModal();
-                    }}
-                >
+                <Dialog open onClose={closeCredentialModal} dismissDisabled={credentialModalBusy} closeOnBackdrop className="legacy-modal-host" labelledBy="credential-modal-title">
                     <div
                         ref={credentialDialogRef}
                         className="modal-dialog credential-modal"
-                        role="dialog"
-                        aria-modal="true"
                         aria-labelledby="credential-modal-title"
                         onKeyDown={handleCredentialModalKeyDown}
                     >
@@ -1712,7 +1641,7 @@ export default function SettingsPage() {
                             </div>
                         </form>
                     </div>
-                </div>
+                </Dialog>
             ) : null}
         </AppShell>
     );

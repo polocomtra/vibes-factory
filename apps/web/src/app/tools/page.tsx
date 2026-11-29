@@ -1,5 +1,7 @@
 "use client";
 
+import { PrimarySelectCompat } from "../../components/primary-select";
+
 import {
     AlertCircle,
     ArrowUpRight,
@@ -29,6 +31,7 @@ import {
 } from "react";
 
 import { AppShell } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
 import { DeleteAction } from "../../components/delete-action";
 import { PaginationControls } from "../../components/pagination-controls";
 import { apiFetch, readApiError } from "../../lib/api";
@@ -260,36 +263,11 @@ function MCPToolsModal({
     onInspect: (tool: Tool) => void;
     onDelete: (tool: Tool) => Promise<void>;
 }) {
-    const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-    useEffect(() => {
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        closeButtonRef.current?.focus();
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") onClose();
-        };
-        window.addEventListener("keydown", onKeyDown);
-        return () => {
-            document.body.style.overflow = previousOverflow;
-            window.removeEventListener("keydown", onKeyDown);
-        };
-    }, [onClose]);
 
     return (
-        <div
-            className="modal-backdrop"
-            role="presentation"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onClose();
-            }}
-        >
-            <section
-                className="modal-dialog tools-mcp-modal"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="tools-mcp-modal-title"
-            >
+        <Dialog open onClose={onClose} className="tools-mcp-dialog-host" labelledBy="tools-mcp-modal-title">
+            <section className="modal-dialog tools-mcp-modal">
                 <header className="modal-heading">
                     <div>
                         <p className="panel-kicker">MCP SERVER</p>
@@ -301,7 +279,6 @@ function MCPToolsModal({
                         </p>
                     </div>
                     <button
-                        ref={closeButtonRef}
                         className="icon-button modal-close"
                         type="button"
                         aria-label="Close MCP tools"
@@ -325,7 +302,7 @@ function MCPToolsModal({
                     ))}
                 </div>
             </section>
-        </div>
+        </Dialog>
     );
 }
 
@@ -603,7 +580,7 @@ function SchemaFieldEditor({
                             </label>
                             <label htmlFor={`${kind}-field-type-${field.id}`}>
                                 Type
-                                <select
+                                <PrimarySelectCompat
                                     id={`${kind}-field-type-${field.id}`}
                                     value={field.type}
                                     onChange={(event) =>
@@ -627,7 +604,7 @@ function SchemaFieldEditor({
                                             {fieldTypeLabel(type)}
                                         </option>
                                     ))}
-                                </select>
+                                </PrimarySelectCompat>
                             </label>
                             <label
                                 className="schema-required-toggle"
@@ -891,25 +868,7 @@ function CreateToolModal({
         Record<SchemaFieldSection, Record<string, string>>
     >({ inputFields: {}, outputFields: {} });
     const [slugTouched, setSlugTouched] = useState(false);
-    const closeButtonRef = useRef<HTMLButtonElement>(null);
     const errorSummaryRef = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        const focusFrame = window.requestAnimationFrame(() =>
-            closeButtonRef.current?.focus(),
-        );
-        function closeOnEscape(event: KeyboardEvent) {
-            if (event.key === "Escape" && !creating) onClose();
-        }
-        window.addEventListener("keydown", closeOnEscape);
-        return () => {
-            window.cancelAnimationFrame(focusFrame);
-            window.removeEventListener("keydown", closeOnEscape);
-            document.body.style.overflow = previousOverflow;
-        };
-    }, [creating, onClose]);
 
     useEffect(() => {
         let active = true;
@@ -1139,21 +1098,8 @@ function CreateToolModal({
         (credential) => credential.id === form.credentialId,
     );
     return (
-        <div
-            className="modal-backdrop tool-modal-backdrop"
-            role="presentation"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget && !creating)
-                    onClose();
-            }}
-        >
-            <section
-                className="modal-dialog create-tool-modal"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="create-tool-title"
-                aria-describedby="create-tool-description"
-            >
+        <Dialog open onClose={onClose} dismissDisabled={creating} className="tool-modal-dialog-host" labelledBy="create-tool-title" describedBy="create-tool-description">
+            <section className="modal-dialog create-tool-modal">
                 <header className="modal-heading">
                     <div>
                         <p className="panel-kicker">Tool catalog</p>
@@ -1164,7 +1110,6 @@ function CreateToolModal({
                         </p>
                     </div>
                     <button
-                        ref={closeButtonRef}
                         className="icon-button modal-close"
                         type="button"
                         aria-label="Close create tool dialog"
@@ -1526,7 +1471,7 @@ function CreateToolModal({
                         <div className="create-tool-field-grid">
                             <label htmlFor="create-tool-method">
                                 Method
-                                <select
+                                <PrimarySelectCompat
                                     id="create-tool-method"
                                     value={form.method}
                                     onChange={(event) =>
@@ -1542,7 +1487,7 @@ function CreateToolModal({
                                     <option>PATCH</option>
                                     <option>DELETE</option>
                                     <option>HEAD</option>
-                                </select>
+                                </PrimarySelectCompat>
                             </label>
                             <label htmlFor="create-tool-timeout">
                                 Timeout (seconds)
@@ -1634,7 +1579,7 @@ function CreateToolModal({
                         <div className="create-tool-field-grid">
                             <label htmlFor="create-tool-risk">
                                 Risk level
-                                <select
+                                <PrimarySelectCompat
                                     id="create-tool-risk"
                                     value={form.riskLevel}
                                     onChange={(event) =>
@@ -1647,7 +1592,7 @@ function CreateToolModal({
                                     <option>LOW</option>
                                     <option>MEDIUM</option>
                                     <option>HIGH</option>
-                                </select>
+                                </PrimarySelectCompat>
                             </label>
                             <div className="create-tool-policy-note">
                                 <ShieldCheck size={14} aria-hidden="true" />
@@ -1693,7 +1638,7 @@ function CreateToolModal({
                     </div>
                 </form>
             </section>
-        </div>
+        </Dialog>
     );
 }
 
@@ -1740,26 +1685,9 @@ function ToolDetailModal({
     const [testing, setTesting] = useState(false);
     const [result, setResult] = useState<ToolTestResult | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const closeButtonRef = useRef<HTMLButtonElement>(null);
     const httpTool = tool.type === "HTTP";
     const testable = httpTool || tool.slug === "web_search";
 
-    useEffect(() => {
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        const focusFrame = window.requestAnimationFrame(() =>
-            closeButtonRef.current?.focus(),
-        );
-        function closeOnEscape(event: KeyboardEvent) {
-            if (event.key === "Escape") onClose();
-        }
-        window.addEventListener("keydown", closeOnEscape);
-        return () => {
-            window.cancelAnimationFrame(focusFrame);
-            window.removeEventListener("keydown", closeOnEscape);
-            document.body.style.overflow = previousOverflow;
-        };
-    }, [onClose]);
 
     useEffect(() => {
         if (httpTool && versionDetail) {
@@ -1828,20 +1756,8 @@ function ToolDetailModal({
     }
 
     return (
-        <div
-            className="modal-backdrop tool-modal-backdrop"
-            role="presentation"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onClose();
-            }}
-        >
-            <section
-                className="modal-dialog tool-detail-modal"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="tool-detail-title"
-                aria-describedby="tool-detail-description"
-            >
+        <Dialog open onClose={onClose} className="tool-detail-dialog-host" labelledBy="tool-detail-title" describedBy="tool-detail-description">
+            <section className="modal-dialog tool-detail-modal">
                 <header className="modal-heading">
                     <div>
                         <p className="panel-kicker">Tool detail</p>
@@ -1852,7 +1768,6 @@ function ToolDetailModal({
                         </p>
                     </div>
                     <button
-                        ref={closeButtonRef}
                         className="icon-button modal-close"
                         type="button"
                         aria-label="Close tool detail"
@@ -2001,7 +1916,7 @@ function ToolDetailModal({
                                     <label htmlFor="tool-modal-results">
                                         Results
                                     </label>
-                                    <select
+                                    <PrimarySelectCompat
                                         id="tool-modal-results"
                                         value={numResults}
                                         onChange={(event) =>
@@ -2010,7 +1925,7 @@ function ToolDetailModal({
                                     >
                                         <option value="5">5 results</option>
                                         <option value="10">10 results</option>
-                                    </select>
+                                    </PrimarySelectCompat>
                                     <button
                                         className="button primary-button"
                                         type="submit"
@@ -2120,7 +2035,7 @@ function ToolDetailModal({
                             {!testing &&
                             result?.status === "completed" &&
                             httpTool ? (
-                                <pre className="tool-http-result-output">
+                                <pre tabIndex={0} className="tool-http-result-output">
                                     {JSON.stringify(result.output, null, 2)}
                                 </pre>
                             ) : null}
@@ -2163,7 +2078,7 @@ function ToolDetailModal({
                     </div>
                 ) : null}
             </section>
-        </div>
+        </Dialog>
     );
 }
 

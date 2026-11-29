@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AppShell } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
 import { PaginationControls } from "../../components/pagination-controls";
 import { apiFetch, readApiError } from "../../lib/api";
 import {
@@ -432,24 +433,11 @@ export default function KnowledgePage() {
                 />
 
                 {createOpen ? (
-                    <div
-                        className="modal-backdrop knowledge-modal-backdrop"
-                        role="presentation"
-                        onMouseDown={(event) => {
-                            if (
-                                event.target === event.currentTarget &&
-                                !creating
-                            ) {
-                                setCreateOpen(false);
-                            }
-                        }}
-                    >
+                    <Dialog open onClose={() => setCreateOpen(false)} dismissDisabled={creating} closeOnBackdrop className="legacy-modal-host knowledge-modal-backdrop" labelledBy="knowledge-create-title" describedBy="knowledge-create-description">
                         <section
                             ref={dialogRef}
                             id="knowledge-create-dialog"
                             className="modal-dialog knowledge-modal"
-                            role="dialog"
-                            aria-modal="true"
                             aria-labelledby="knowledge-create-title"
                             aria-describedby="knowledge-create-description"
                             aria-busy={creating}
@@ -588,7 +576,7 @@ export default function KnowledgePage() {
                                 </div>
                             </form>
                         </section>
-                    </div>
+                    </Dialog>
                 ) : null}
             </div>
         </AppShell>

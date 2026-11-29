@@ -7,6 +7,7 @@ import {
   FeedbackToast,
   type FeedbackToastState,
 } from "./feedback-toast";
+import { Dialog } from "./dialog";
 import {
   fetchApprovalRequest,
   resolveApproval,
@@ -46,13 +47,9 @@ function DecisionDialog({
 }) {
   const approving = decision === "approve";
   return (
-    <div className="modal-backdrop" role="presentation">
+    <Dialog open onClose={onCancel} dismissDisabled={busy} labelledBy="inline-approval-dialog-heading" describedBy="inline-approval-dialog-copy">
       <section
         className="modal-dialog approval-confirm-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="inline-approval-dialog-heading"
-        aria-describedby="inline-approval-dialog-copy"
       >
         <div className="modal-heading">
           <div>
@@ -78,7 +75,7 @@ function DecisionDialog({
         </div>
         <div className="approval-confirm-summary">
           <strong>{approval.requested_action}</strong>
-          <pre>
+          <pre tabIndex={0}>
             <code>{JSON.stringify(approval.arguments, null, 2)}</code>
           </pre>
         </div>
@@ -108,7 +105,7 @@ function DecisionDialog({
           </button>
         </div>
       </section>
-    </div>
+    </Dialog>
   );
 }
 
@@ -258,7 +255,7 @@ export function ApprovalDecisionCard({
 
         <details className="inline-approval-arguments">
           <summary>Review saved arguments</summary>
-          <pre>
+          <pre tabIndex={0}>
             <code>{JSON.stringify(approval.arguments, null, 2)}</code>
           </pre>
         </details>

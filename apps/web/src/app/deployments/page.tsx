@@ -5,6 +5,7 @@ import { Cloud, LoaderCircle, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { AppShell } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
 import { PrimarySelect, type PrimarySelectOption } from "../../components/primary-select";
 import { PrimaryTextInput } from "../../components/primary-text-field";
 import { apiFetch, readApiError } from "../../lib/api";
@@ -208,8 +209,8 @@ export default function DeploymentsPage() {
       </article>)}
     </section> : null}
 
-    {createOpen ? <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !creating) setCreateOpen(false); }}>
-      <section className="modal-dialog deployment-create-dialog" role="dialog" aria-modal="true" aria-labelledby="deployment-create-title" aria-describedby="deployment-create-description">
+    <Dialog open={createOpen} onClose={() => setCreateOpen(false)} dismissDisabled={creating} className="deployment-native-dialog" labelledBy="deployment-create-title" describedBy="deployment-create-description">
+      <section className="modal-dialog deployment-create-dialog">
         <div className="modal-heading"><div><p className="eyebrow">Deployment</p><h2 id="deployment-create-title">Create deployment</h2><p className="panel-copy" id="deployment-create-description">Pin a published version and expose it through an API key.</p></div><button className="icon-button modal-close" type="button" aria-label="Close dialog" onClick={() => setCreateOpen(false)} disabled={creating}>×</button></div>
         <form className="modal-form deployment-form" onSubmit={(event) => void submitDeployment(event)}>
           <label htmlFor="deployment-name">Name</label>
@@ -227,6 +228,6 @@ export default function DeploymentsPage() {
           <div className="modal-actions"><button className="button subtle-button" type="button" onClick={() => setCreateOpen(false)} disabled={creating}>Cancel</button><button className="button primary-button" type="submit" disabled={creating || !name.trim() || !slug || !agentId || !versionId || versionsLoading}>{creating ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}{creating ? "Creating…" : "Create deployment"}</button></div>
         </form>
       </section>
-    </div> : null}
+    </Dialog>
   </div></AppShell>;
 }

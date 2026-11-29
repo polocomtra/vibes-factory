@@ -28,6 +28,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "../../../components/app-shell";
+import { Dialog } from "../../../components/dialog";
 import { ModelConnectionPicker } from "../../../components/model-connection-picker";
 import { PrimarySelect } from "../../../components/primary-select";
 import { PrimaryTextArea, PrimaryTextInput } from "../../../components/primary-text-field";
@@ -1123,7 +1124,7 @@ export default function AgentDetailPage() {
           </div>
         </section>
       ) : ["overview", "instructions", "model", "memory"].includes(tab) ? (
-        <main className="agent-detail-layout">
+        <section className="agent-detail-layout">
           <section className="panel agent-form-panel" hidden={tab !== "overview"}>
             <div className="panel-heading">
               <div>
@@ -1415,7 +1416,7 @@ export default function AgentDetailPage() {
             </div> : null}
             <button className="text-button memory-browser-link" type="button" onClick={() => router.push("/memory")}><BrainCircuit size={14} aria-hidden="true" />Open memory browser</button>
           </section>
-        </main>
+        </section>
       ) : (
         <div className="versions-layout">
           <section className="panel versions-list-panel">
@@ -1484,9 +1485,9 @@ export default function AgentDetailPage() {
                   </span>
                 </div>
                 <h3>Instructions</h3>
-                <pre>{selectedVersion.instructions}</pre>
+                <pre tabIndex={0}>{selectedVersion.instructions}</pre>
                 <h3>Runtime snapshot</h3>
-                <pre>{JSON.stringify(selectedVersion.snapshot, null, 2)}</pre>
+                <pre tabIndex={0}>{JSON.stringify(selectedVersion.snapshot, null, 2)}</pre>
                 <button
                   className="button secondary-button"
                   type="button"
@@ -1516,17 +1517,9 @@ export default function AgentDetailPage() {
       </section>
       </div>
       {publishOpen ? (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setPublishOpen(false);
-          }}
-        >
+        <Dialog open onClose={() => setPublishOpen(false)} closeOnBackdrop className="legacy-modal-host" labelledBy="publish-dialog-title" describedBy="publish-dialog-copy">
           <section
             className="modal-dialog publish-dialog"
-            role="dialog"
-            aria-modal="true"
             aria-labelledby="publish-dialog-title"
             aria-describedby="publish-dialog-copy"
           >
@@ -1612,7 +1605,7 @@ export default function AgentDetailPage() {
               </button>
             </div>
           </section>
-        </div>
+        </Dialog>
       ) : null}
     </AppShell>
   );

@@ -13,6 +13,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { AppShell } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
 import {
   FeedbackToast,
   type FeedbackToastState,
@@ -80,11 +81,9 @@ function ApprovalDialog({
   const approving = decision === "approve";
 
   return (
-    <div className="modal-backdrop" role="presentation">
+    <Dialog open onClose={onCancel} dismissDisabled={busy} className="approval-native-dialog" labelledBy="approval-confirm-heading" describedBy="approval-confirm-description">
       <section
         className="modal-dialog approval-confirm-dialog"
-        role="dialog"
-        aria-modal="true"
         aria-labelledby="approval-confirm-heading"
         aria-describedby="approval-confirm-description"
       >
@@ -113,7 +112,7 @@ function ApprovalDialog({
         </div>
         <div className="approval-confirm-summary">
           <strong>{item.requested_action}</strong>
-          <pre>
+          <pre tabIndex={0}>
             <code>{JSON.stringify(item.arguments, null, 2)}</code>
           </pre>
         </div>
@@ -147,7 +146,7 @@ function ApprovalDialog({
           </button>
         </div>
       </section>
-    </div>
+    </Dialog>
   );
 }
 
@@ -455,7 +454,7 @@ function ApprovalsContent() {
                     <span>Arguments</span>
                     <span>Redacted view</span>
                   </div>
-                  <pre className="approval-arguments">
+                  <pre tabIndex={0} className="approval-arguments">
                     <code>{JSON.stringify(selected.arguments, null, 2)}</code>
                   </pre>
                 </section>

@@ -86,10 +86,8 @@ def _base_query(
             Run.created_at >= from_,
             Run.created_at < to,
             not_(Run.metadata_json["evaluation_mode"].as_boolean().is_(True)),
-            or_(
-                Session.id.is_(None),
-                Session.metadata_json["source"].as_string() != "evaluation",
-            ),
+            func.coalesce(Session.metadata_json["source"].as_string(), "")
+            != "evaluation",
             not_(
                 Run.root_run_id.in_(
                     select(EvaluationResult.run_id).where(

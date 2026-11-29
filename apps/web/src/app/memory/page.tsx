@@ -10,9 +10,10 @@ import {
     X,
 } from "lucide-react";
 import Link from "next/link";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import { AppShell, useSelectedWorkspaceId } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
 import { PaginationControls } from "../../components/pagination-controls";
 import { apiFetch, readApiError } from "../../lib/api";
 import {
@@ -73,53 +74,6 @@ function MemoryStoreCreateDialog({
     const [description, setDescription] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const dialogRef = useRef<HTMLElement>(null);
-
-    useEffect(() => {
-        if (!open) return;
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        window.requestAnimationFrame(() =>
-            dialogRef.current
-                ?.querySelector<HTMLElement>("input, textarea, button")
-                ?.focus(),
-        );
-
-        function focusableElements() {
-            return Array.from(
-                dialogRef.current?.querySelectorAll<HTMLElement>(
-                    "button:not([disabled]), input:not([disabled]), textarea:not([disabled])",
-                ) ?? [],
-            );
-        }
-
-        function handleKeyDown(event: KeyboardEvent) {
-            if (event.key === "Escape" && !busy) {
-                event.preventDefault();
-                onClose();
-                return;
-            }
-            if (event.key !== "Tab") return;
-            const elements = focusableElements();
-            if (!elements.length) return;
-            const first = elements[0];
-            const last = elements[elements.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-            }
-        }
-
-        window.addEventListener("keydown", handleKeyDown);
-        return () => {
-            document.body.style.overflow = previousOverflow;
-            window.removeEventListener("keydown", handleKeyDown);
-        };
-    }, [busy, onClose, open]);
-
     if (!open) return null;
 
     async function submit(event: FormEvent<HTMLFormElement>) {
@@ -150,20 +104,11 @@ function MemoryStoreCreateDialog({
     }
 
     return (
-        <div
-            className="modal-backdrop"
-            role="presentation"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget && !busy) onClose();
-            }}
-        >
+        <Dialog open onClose={onClose} dismissDisabled={busy} closeOnBackdrop className="legacy-modal-host" labelledBy="memory-store-dialog-title" describedBy="memory-store-dialog-description">
             <section
                 className="modal-dialog memory-dialog"
-                role="dialog"
-                aria-modal="true"
                 aria-labelledby="memory-store-dialog-title"
                 aria-describedby="memory-store-dialog-description"
-                ref={dialogRef}
                 aria-busy={busy}
             >
                 <div className="modal-heading">
@@ -228,7 +173,7 @@ function MemoryStoreCreateDialog({
                     <DialogActions busy={busy} onCancel={onClose} />
                 </form>
             </section>
-        </div>
+        </Dialog>
     );
 }
 

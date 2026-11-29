@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Info, X } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { Dialog } from "./dialog";
+import { PrimaryIconButton, Tooltip } from "./primary-ui";
 
 export type FeatureHelpId =
   | "dashboard" | "agents" | "agent-overview" | "agent-instructions" | "agent-model"
@@ -54,27 +56,18 @@ export const featureGuides: Record<FeatureHelpId, FeatureGuide> = {
 
 export function FeatureHelpButton({ id }: { id: FeatureHelpId }) {
   const [open, setOpen] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const content = featureGuides[id];
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) dialog.close();
-  }, [open]);
-
   return <>
-    <button className="feature-help-trigger" type="button" aria-label={`How ${content.title} works`} title={`How ${content.title} works`} onClick={() => setOpen(true)}><Info size={16} aria-hidden="true" /></button>
-    <dialog ref={dialogRef} className="feature-help-dialog" aria-labelledby={`feature-help-${id}-title`} onClose={() => setOpen(false)}>
+    <Tooltip content={`How ${content.title} works`}><PrimaryIconButton className="feature-help-trigger" type="button" label={`How ${content.title} works`} onClick={() => setOpen(true)}><Info size={16} aria-hidden="true" /></PrimaryIconButton></Tooltip>
+    <Dialog open={open} onClose={() => setOpen(false)} className="feature-help-dialog" labelledBy={`feature-help-${id}-title`}>
       <header className="feature-help-header"><div><p className="eyebrow">FEATURE GUIDE</p><h2 id={`feature-help-${id}-title`}>{content.title}</h2></div><button className="icon-button modal-close" type="button" aria-label="Close guide" onClick={() => setOpen(false)}><X size={17} aria-hidden="true" /></button></header>
       <div className="feature-help-body">
         <section><h3>What it is?</h3><p>{content.whatItIs}</p></section>
         <section><h3>How it works</h3><ul>{content.howItWorks.map((step) => <li key={step}>{step}</li>)}</ul></section>
       </div>
       <footer className="feature-help-footer"><button className="button secondary-button" type="button" onClick={() => setOpen(false)}>Close</button></footer>
-    </dialog>
+    </Dialog>
   </>;
 }
 

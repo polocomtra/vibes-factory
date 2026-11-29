@@ -1,5 +1,7 @@
 "use client";
 
+import { PrimarySelectCompat } from "./primary-select";
+
 import {
     ArrowLeft,
     BrainCircuit,
@@ -18,11 +20,11 @@ import {
     type FormEvent,
     useCallback,
     useEffect,
-    useRef,
     useState,
 } from "react";
 
 import { useSelectedWorkspaceId } from "./app-shell";
+import { Dialog } from "./dialog";
 import { PaginationControls } from "./pagination-controls";
 import { fetchAgents, type Agent } from "../lib/agents";
 import { apiFetch, readApiError } from "../lib/api";
@@ -150,8 +152,6 @@ export function MemoryStoreDetailView({
     const [retryKey, setRetryKey] = useState(0);
     const [dialogError, setDialogError] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
-    const dialogRef = useRef<HTMLElement>(null);
-    const createStoreTriggerRef = useRef<HTMLButtonElement>(null);
 
     const loadItems = useCallback(
         async (
@@ -281,56 +281,6 @@ export function MemoryStoreDetailView({
             );
         });
     }, [loadItems, loading, pageSize, store]);
-
-    useEffect(() => {
-        if (!dialog) return;
-
-        const previousOverflow = document.body.style.overflow;
-        const trigger = createStoreTriggerRef.current;
-        document.body.style.overflow = "hidden";
-        window.requestAnimationFrame(() =>
-            dialogRef.current
-                ?.querySelector<HTMLElement>(
-                    "input, textarea, select, button:not([disabled])",
-                )
-                ?.focus(),
-        );
-
-        function focusableElements() {
-            return Array.from(
-                dialogRef.current?.querySelectorAll<HTMLElement>(
-                    "button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])",
-                ) ?? [],
-            );
-        }
-
-        function handleKeyDown(event: KeyboardEvent) {
-            if (event.key === "Escape" && !busy) {
-                event.preventDefault();
-                setDialog(null);
-                return;
-            }
-            if (event.key !== "Tab") return;
-            const elements = focusableElements();
-            if (elements.length === 0) return;
-            const first = elements[0];
-            const last = elements[elements.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-            }
-        }
-
-        window.addEventListener("keydown", handleKeyDown);
-        return () => {
-            document.body.style.overflow = previousOverflow;
-            window.removeEventListener("keydown", handleKeyDown);
-            window.requestAnimationFrame(() => trigger?.focus());
-        };
-    }, [busy, dialog]);
 
     function clearFeedback() {
         setError(null);
@@ -498,7 +448,6 @@ export function MemoryStoreDetailView({
                     </div>
                     <div className="memory-header-actions">
                         <button
-                            ref={createStoreTriggerRef}
                             className="button secondary-button"
                             type="button"
                             aria-haspopup="dialog"
@@ -541,7 +490,7 @@ export function MemoryStoreDetailView({
                 >
                     <label className="memory-filter-field">
                         <span>Type</span>
-                        <select
+                        <PrimarySelectCompat
                             value={type}
                             onChange={(event) => {
                                 setSearchMode(false);
@@ -554,11 +503,11 @@ export function MemoryStoreDetailView({
                                     {item}
                                 </option>
                             ))}
-                        </select>
+                        </PrimarySelectCompat>
                     </label>
                     <label className="memory-filter-field">
                         <span>Agent scope</span>
-                        <select
+                        <PrimarySelectCompat
                             value={agentId}
                             onChange={(event) => {
                                 setSearchMode(false);
@@ -571,7 +520,7 @@ export function MemoryStoreDetailView({
                                     {item.name}
                                 </option>
                             ))}
-                        </select>
+                        </PrimarySelectCompat>
                     </label>
                     <label className="memory-search-field">
                         <span>Semantic search</span>
@@ -757,22 +706,11 @@ export function MemoryStoreDetailView({
                     </>
                 )}
 
-                {dialog ? (
-                    <div
-                        className="modal-backdrop"
-                        role="presentation"
-                        onMouseDown={(event) => {
-                            if (event.target === event.currentTarget && !busy)
-                                setDialog(null);
-                        }}
-                    >
+                <Dialog open={Boolean(dialog)} onClose={() => setDialog(null)} dismissDisabled={busy} closeOnBackdrop className="legacy-modal-host" labelledBy="memory-dialog-title" describedBy="memory-dialog-description">
                         <section
                             className="modal-dialog memory-dialog"
-                            role="dialog"
-                            aria-modal="true"
                             aria-labelledby="memory-dialog-title"
                             aria-describedby="memory-dialog-description"
-                            ref={dialogRef}
                             aria-busy={busy}
                         >
                             <div className="modal-heading">
@@ -885,7 +823,7 @@ export function MemoryStoreDetailView({
                                 >
                                     <label htmlFor="memory-type">
                                         Memory type
-                                        <select
+                                        <PrimarySelectCompat
                                             id="memory-type"
                                             value={itemType}
                                             onChange={(event) =>
@@ -900,13 +838,13 @@ export function MemoryStoreDetailView({
                                                     {item}
                                                 </option>
                                             ))}
-                                        </select>
+                                        </PrimarySelectCompat>
                                     </label>
                                     {dialog === "create" ? (
                                         <>
                                             <label htmlFor="memory-scope">
                                                 Scope
-                                                <select
+                                                <PrimarySelectCompat
                                                     id="memory-scope"
                                                     value={scope}
                                                     onChange={(event) =>
@@ -922,12 +860,12 @@ export function MemoryStoreDetailView({
                                                     <option value="agent">
                                                         Agent-global
                                                     </option>
-                                                </select>
+                                                </PrimarySelectCompat>
                                             </label>
                                             {scope === "agent" ? (
                                                 <label htmlFor="memory-agent">
                                                     Agent
-                                                    <select
+                                                    <PrimarySelectCompat
                                                         id="memory-agent"
                                                         value={scopeAgentId}
                                                         onChange={(event) =>
@@ -949,7 +887,7 @@ export function MemoryStoreDetailView({
                                                                 {item.name}
                                                             </option>
                                                         ))}
-                                                    </select>
+                                                    </PrimarySelectCompat>
                                                 </label>
                                             ) : null}
                                         </>
@@ -1007,16 +945,15 @@ export function MemoryStoreDetailView({
                                         credentials, and transient requests are
                                         not stored.
                                     </p>
-                                    <DialogActions
+    <DialogActions
                                         busy={busy}
-                                        mode={dialog}
+                                        mode={dialog ?? "create"}
                                         onCancel={() => setDialog(null)}
                                     />
                                 </form>
                             )}
                         </section>
-                    </div>
-                ) : null}
+                </Dialog>
             </div>
     );
 }

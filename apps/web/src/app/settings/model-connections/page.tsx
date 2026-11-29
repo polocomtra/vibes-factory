@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { ArrowRight, KeyRound, LoaderCircle, Plus, X } from "lucide-react";
 
 import { AppShell, useSelectedWorkspaceId, useSelectedWorkspaceRole } from "../../../components/app-shell";
+import { Dialog } from "../../../components/dialog";
 import { PrimarySelect, type PrimarySelectOption } from "../../../components/primary-select";
 import { PrimaryTextInput } from "../../../components/primary-text-field";
 import { createModelConnection, fetchModelConnections, type ModelConnection, type ModelProviderId } from "../../../lib/model-connections";
@@ -69,8 +70,8 @@ function Catalog() {
       <Link className="tool-agent-card-main" href={`/settings/model-connections/${item.id}`}><div className="tool-agent-card-top"><span className="tool-agent-card-icon"><KeyRound size={17} aria-hidden="true" /></span><span className={`status-badge ${item.status === "ACTIVE" ? "success" : "muted"}`}>{item.status}</span></div><div className="tool-agent-card-title"><strong>{item.name}</strong><span>{item.provider === "google" ? "Google Gemini" : providers.find((option) => option.value === item.provider)?.label}</span></div><div className="tool-agent-card-meta">{item.base_url ?? "Provider default endpoint"}</div><span className="text-button">Model details <ArrowRight size={14} aria-hidden="true" /></span></Link>
     </article>)}</div> : null}
 
-    {open ? <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) { setOpen(false); clearForm(); } }}>
-      <section className="modal-dialog model-connection-dialog" role="dialog" aria-modal="true" aria-labelledby="model-connection-title" aria-describedby="model-connection-description">
+    <Dialog open={open} onClose={() => { setOpen(false); clearForm(); }} dismissDisabled={busy} className="model-connection-dialog-host" labelledBy="model-connection-title" describedBy="model-connection-description">
+      <section className="modal-dialog model-connection-dialog">
         <div className="modal-heading"><div><p className="eyebrow">Encrypted provider key</p><h2 id="model-connection-title">Add model</h2><p className="panel-copy" id="model-connection-description">The provider key is encrypted in the workspace vault and never returned by the API.</p></div><button className="button secondary-button modal-close" type="button" disabled={busy} aria-label="Close dialog" onClick={() => { setOpen(false); clearForm(); }}><X size={16} aria-hidden="true" /></button></div>
         <form className="modal-form model-connection-form" onSubmit={submit}>
           <label htmlFor="model-connection-name">Display name<PrimaryTextInput id="model-connection-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={255} /></label>
@@ -81,7 +82,7 @@ function Catalog() {
           <div className="modal-actions"><button className="button secondary-button" type="button" disabled={busy} onClick={() => { setOpen(false); clearForm(); }}>Cancel</button><button className="button primary-button" type="submit" disabled={busy || !name.trim() || !apiKey.trim()}>{busy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <KeyRound size={15} aria-hidden="true" />}{busy ? "Saving…" : "Save model"}</button></div>
         </form>
       </section>
-    </div> : null}
+    </Dialog>
   </>;
 }
 

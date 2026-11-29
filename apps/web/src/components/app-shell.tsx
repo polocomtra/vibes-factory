@@ -32,6 +32,7 @@ import {
 
 import { apiFetch } from "../lib/api";
 import { supabase } from "../lib/supabase";
+import { Drawer } from "./primary-ui";
 import { RouteFeatureHelp } from "./feature-help";
 
 export type ThemePreference = "system" | "dark" | "light";
@@ -391,6 +392,69 @@ function WorkspaceSwitcher({
     );
 }
 
+function SidebarPanel({
+    collapsed,
+    mobileOpen,
+    activeItem,
+    className = "",
+    inert = false,
+    workspaces,
+    selectedWorkspaceId,
+    onWorkspaceChange,
+    onNavigate,
+    onCollapse,
+    onClose,
+}: {
+    collapsed: boolean;
+    mobileOpen: boolean;
+    activeItem: string;
+    className?: string;
+    inert?: boolean;
+    workspaces: WorkspaceSummary[];
+    selectedWorkspaceId: string | null;
+    onWorkspaceChange: (workspaceId: string) => void;
+    onNavigate: (href: string) => void;
+    onCollapse: () => void;
+    onClose: () => void;
+}) {
+    return (
+        <aside className={`sidebar ${collapsed ? "collapsed" : ""} ${className}`.trim()} data-mobile-open={mobileOpen ? "true" : undefined} inert={inert ? true : undefined}>
+            <div className="sidebar-topline">
+                <BrandLockup collapsed={collapsed} />
+                <button className="sidebar-close mobile-only icon-button" type="button" aria-label="Close navigation" onClick={onClose}>
+                    <X size={18} aria-hidden="true" />
+                </button>
+            </div>
+            <WorkspaceSwitcher workspaces={workspaces} selectedWorkspaceId={selectedWorkspaceId} onChange={onWorkspaceChange} />
+            <nav className="sidebar-nav" aria-label="Primary navigation">
+                {navItems.map((item, index) => {
+                    const Icon = item.icon;
+                    const previousItem = navItems[index - 1];
+                    const showGroupLabel = Boolean(item.group) && item.group !== previousItem?.group;
+                    return (
+                        <div className="nav-entry" key={item.label}>
+                            {showGroupLabel ? <div className="nav-group-label">{collapsed ? null : item.group}</div> : null}
+                            <a href={item.href} className={activeItem === item.label ? "nav-item active" : "nav-item"} aria-current={activeItem === item.label ? "page" : undefined} title={collapsed ? item.label : undefined} onClick={(event) => {
+                                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                                event.preventDefault();
+                                onNavigate(item.href);
+                            }}>
+                                <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                                <span>{item.label}</span>
+                            </a>
+                        </div>
+                    );
+                })}
+            </nav>
+            <div className="sidebar-footer">
+                <button className="collapse-button" type="button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={onCollapse}>
+                    {collapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
+                </button>
+            </div>
+        </aside>
+    );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
     const { preference, resolvedTheme, updatePreference } = useTheme();
     const pathname = usePathname();
@@ -433,8 +497,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const [workspaceIdentityRetry, setWorkspaceIdentityRetry] = useState(0);
     const [isMobileViewport, setIsMobileViewport] = useState(false);
     const mobileTriggerRef = useRef<HTMLButtonElement>(null);
-    const sidebarRef = useRef<HTMLElement>(null);
-    const drawerWasOpenRef = useRef(false);
 
     useEffect(() => {
         const media = window.matchMedia("(max-width: 640px)");
@@ -443,30 +505,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         media.addEventListener("change", sync);
         return () => media.removeEventListener("change", sync);
     }, []);
-
-    useEffect(() => {
-        if (!isMobileViewport) { drawerWasOpenRef.current = false; return; }
-        if (mobileOpen) {
-            drawerWasOpenRef.current = true;
-            requestAnimationFrame(() => sidebarRef.current?.querySelector<HTMLElement>(".sidebar-close")?.focus());
-            const onKeyDown = (event: KeyboardEvent) => {
-                if (event.key === "Escape") setMobileOpen(false);
-                if (event.key !== "Tab" || !sidebarRef.current) return;
-                const focusable = Array.from(sidebarRef.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)'));
-                if (!focusable.length) return;
-                const first = focusable[0];
-                const last = focusable[focusable.length - 1];
-                if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-                else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-            };
-            document.addEventListener("keydown", onKeyDown);
-            return () => document.removeEventListener("keydown", onKeyDown);
-        }
-        if (drawerWasOpenRef.current) {
-            drawerWasOpenRef.current = false;
-            mobileTriggerRef.current?.focus({ preventScroll: true });
-        }
-    }, [isMobileViewport, mobileOpen]);
 
     useEffect(() => {
         setActiveItem(getActiveItem(pathname));
@@ -527,116 +565,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <MonitoringWorkspaceContext.Provider value={selectedWorkspaceId}>
         <WorkspaceRoleContext.Provider value={selectedWorkspaceRole}>
         <div className={shellClass}>
-            <div
-                className={
-                    mobileOpen ? "sidebar-overlay visible" : "sidebar-overlay"
-                }
-                onClick={() => setMobileOpen(false)}
-                aria-hidden="true"
+            <a className="skip-to-content" href="#main-content">Skip to content</a>
+            <SidebarPanel
+                collapsed={sidebarCollapsed}
+                mobileOpen={false}
+                activeItem={activeItem}
+                className="desktop-sidebar"
+                inert={isMobileViewport}
+                workspaces={workspaces}
+                selectedWorkspaceId={selectedWorkspaceId}
+                onWorkspaceChange={(workspaceId) => {
+                    setSelectedWorkspaceId(workspaceId);
+                    window.localStorage.setItem("vf-workspace-id", workspaceId);
+                }}
+                onNavigate={navigate}
+                onCollapse={() => setSidebarCollapsed((current) => !current)}
+                onClose={() => setMobileOpen(false)}
             />
-            <aside
-                ref={sidebarRef}
-                className={sidebarCollapsed ? "sidebar collapsed" : "sidebar"}
-                data-mobile-open={mobileOpen}
-                inert={isMobileViewport && !mobileOpen ? true : undefined}
+            <Drawer
+                open={isMobileViewport && mobileOpen}
+                onClose={() => setMobileOpen(false)}
+                labelledBy="mobile-navigation-heading"
+                className="vf-drawer-nav"
+                closeOnBackdrop
             >
-                <div className="sidebar-topline">
-                    <BrandLockup collapsed={sidebarCollapsed} />
-                    <button
-                        className="sidebar-close mobile-only icon-button"
-                        type="button"
-                        aria-label="Close navigation"
-                        onClick={() => setMobileOpen(false)}
-                    >
-                        <X size={18} aria-hidden="true" />
-                    </button>
+                <h2 className="sr-only" id="mobile-navigation-heading">Primary navigation</h2>
+                <div className="vf-drawer-body">
+                    <SidebarPanel
+                        collapsed={false}
+                        mobileOpen
+                        activeItem={activeItem}
+                        className="mobile-drawer-sidebar"
+                        workspaces={workspaces}
+                        selectedWorkspaceId={selectedWorkspaceId}
+                        onWorkspaceChange={(workspaceId) => {
+                            setSelectedWorkspaceId(workspaceId);
+                            window.localStorage.setItem("vf-workspace-id", workspaceId);
+                        }}
+                        onNavigate={navigate}
+                        onCollapse={() => setSidebarCollapsed(false)}
+                        onClose={() => setMobileOpen(false)}
+                    />
                 </div>
-
-                <WorkspaceSwitcher
-                    workspaces={workspaces}
-                    selectedWorkspaceId={selectedWorkspaceId}
-                    onChange={(workspaceId) => {
-                        setSelectedWorkspaceId(workspaceId);
-                        window.localStorage.setItem(
-                            "vf-workspace-id",
-                            workspaceId,
-                        );
-                    }}
-                />
-
-                <nav className="sidebar-nav" aria-label="Primary navigation">
-                    {navItems.map((item, index) => {
-                        const Icon = item.icon;
-                        const previousItem = navItems[index - 1];
-                        const showGroupLabel =
-                            Boolean(item.group) &&
-                            item.group !== previousItem?.group;
-                        return (
-                            <div className="nav-entry" key={item.label}>
-                                {showGroupLabel ? (
-                                    <div className="nav-group-label">
-                                        {sidebarCollapsed ? null : item.group}
-                                    </div>
-                                ) : null}
-                                <a
-                                    href={item.href}
-                                    className={
-                                        activeItem === item.label
-                                            ? "nav-item active"
-                                            : "nav-item"
-                                    }
-                                    type="button"
-                                    aria-current={
-                                        activeItem === item.label
-                                            ? "page"
-                                            : undefined
-                                    }
-                                    title={
-                                        sidebarCollapsed
-                                            ? item.label
-                                            : undefined
-                                    }
-                                    onClick={(event) => {
-                                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                                        event.preventDefault();
-                                        navigate(item.href);
-                                    }}
-                                >
-                                    <Icon
-                                        size={17}
-                                        strokeWidth={1.8}
-                                        aria-hidden="true"
-                                    />
-                                    <span>{item.label}</span>
-                                </a>
-                            </div>
-                        );
-                    })}
-                </nav>
-
-                <div className="sidebar-footer">
-                    <button
-                        className="collapse-button"
-                        type="button"
-                        aria-label={
-                            sidebarCollapsed
-                                ? "Expand sidebar"
-                                : "Collapse sidebar"
-                        }
-                        onClick={() =>
-                            setSidebarCollapsed((current) => !current)
-                        }
-                    >
-                        {sidebarCollapsed ? (
-                            <PanelLeftOpen size={16} aria-hidden="true" />
-                        ) : (
-                            <PanelLeftClose size={16} aria-hidden="true" />
-                        )}
-                    </button>
-                </div>
-            </aside>
-
-            <main className="main-content">
+            </Drawer>
+            <main className="main-content" id="main-content" tabIndex={-1}>
                 <header className="topbar">
                     <button
                         className="mobile-only icon-button"

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { AppShell, useSelectedWorkspaceId, useWorkspaceLoadStatus } from "../components/app-shell";
+import { Skeleton } from "../components/primary-ui";
 import { fetchMonitoringSeries, fetchMonitoringSummary, type MonitoringFilters, type MonitoringSeries, type MonitoringSummary } from "../lib/monitoring";
 
 function integer(value: number | null | undefined) { return value == null ? "—" : new Intl.NumberFormat().format(value); }
@@ -68,7 +69,7 @@ function DashboardContent() {
     {error ? <div className="form-error dashboard-v2-error" role="alert"><span>{error}</span><button className="text-button" type="button" onClick={() => setRefreshKey((key) => key + 1)}>Retry</button></div> : null}
     {!workspaceId && workspaceStatus === "loading" ? <section className="panel dashboard-v2-state" role="status"><h2>Loading workspace</h2><p>Workspace activity will appear here when your account is ready.</p></section> : null}
     {!workspaceId && workspaceStatus === "error" ? <section className="panel dashboard-v2-state" role="alert"><h2>Workspace unavailable</h2><p>We could not load workspace information. Reload the page to retry.</p></section> : null}
-    {!workspaceId && workspaceStatus === "ready" ? <section className="panel dashboard-v2-state" role="status"><h2>Select a workspace</h2><p>Choose a workspace from the sidebar to see its runtime activity.</p></section> : loading && !summary ? <section className="dashboard-v2-metrics" aria-label="Loading dashboard metrics"><div className="dashboard-v2-skeleton" /><div className="dashboard-v2-skeleton" /><div className="dashboard-v2-skeleton" /><div className="dashboard-v2-skeleton" /></section> : null}
+    {!workspaceId && workspaceStatus === "ready" ? <section className="panel dashboard-v2-state" role="status"><h2>Select a workspace</h2><p>Choose a workspace from the sidebar to see its runtime activity.</p></section> : loading && !summary ? <section className="dashboard-v2-metrics" aria-label="Loading dashboard metrics"><Skeleton className="dashboard-v2-skeleton" /><Skeleton className="dashboard-v2-skeleton" /><Skeleton className="dashboard-v2-skeleton" /><Skeleton className="dashboard-v2-skeleton" /></section> : null}
     {summary ? <>
       <section className="dashboard-v2-metrics" aria-label="Runtime metrics for the last seven days">
         <Metric label="Total runs" value={integer(summary.runs.total)} detail={`${integer(summary.runs.completed)} completed · ${integer(summary.runs.failed)} failed`} icon={Activity} />

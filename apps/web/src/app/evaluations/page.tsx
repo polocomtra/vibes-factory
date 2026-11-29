@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { AppShell } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
 import { PrimaryTextArea, PrimaryTextInput } from "../../components/primary-text-field";
 import { apiFetch, readApiError } from "../../lib/api";
 import { createEvaluationDataset, fetchEvaluationDatasets, type EvaluationDataset } from "../../lib/evaluations";
@@ -267,20 +268,10 @@ export default function EvaluationsPage() {
           )}
         </section>
 
-        {createOpen ? (
-          <div
-            className="modal-backdrop evaluation-modal-backdrop"
-            role="presentation"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget && !creating) setCreateOpen(false);
-            }}
-          >
+        <Dialog open={createOpen} onClose={() => setCreateOpen(false)} dismissDisabled={creating} closeOnBackdrop className="legacy-modal-host evaluation-modal-backdrop" labelledBy="evaluation-create-title" describedBy="evaluation-create-description">
             <section
               ref={dialogRef}
-              id="evaluation-create-dialog"
               className="modal-dialog evaluation-create-modal"
-              role="dialog"
-              aria-modal="true"
               aria-labelledby="evaluation-create-title"
               aria-describedby="evaluation-create-description"
               aria-busy={creating}
@@ -348,8 +339,7 @@ export default function EvaluationsPage() {
                 </div>
               </form>
             </section>
-          </div>
-        ) : null}
+        </Dialog>
       </div>
     </AppShell>
   );

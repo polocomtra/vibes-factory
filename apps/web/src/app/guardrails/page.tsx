@@ -1,5 +1,7 @@
 "use client";
 
+import { PrimarySelectCompat } from "../../components/primary-select";
+
 import {
     AlertCircle,
     Check,
@@ -13,6 +15,7 @@ import {
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { AppShell } from "../../components/app-shell";
+import { Dialog } from "../../components/dialog";
 import { apiFetch, readApiError } from "../../lib/api";
 import {
     createGuardrailPolicy,
@@ -143,30 +146,7 @@ function GuardrailPolicyDialog({
     const [rule, setRule] = useState<GuardrailRule>(newRule);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const dialogRef = useRef<HTMLElement>(null);
     const errorRef = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        if (!open) return;
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        window.requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>("input")?.focus());
-        function focusableElements() {
-            return Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])") ?? []);
-        }
-        function handleKeyDown(event: KeyboardEvent) {
-            if (event.key === "Escape" && !busy) { event.preventDefault(); onClose(); return; }
-            if (event.key !== "Tab") return;
-            const elements = focusableElements();
-            if (!elements.length) return;
-            const first = elements[0];
-            const last = elements[elements.length - 1];
-            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-        }
-        window.addEventListener("keydown", handleKeyDown);
-        return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", handleKeyDown); };
-    }, [busy, onClose, open]);
 
     useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
     if (!open) return null;
@@ -194,8 +174,8 @@ function GuardrailPolicyDialog({
     }
 
     return (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-            <section className="modal-dialog guardrail-create-dialog" role="dialog" aria-modal="true" aria-labelledby="guardrail-dialog-title" aria-describedby="guardrail-dialog-description" ref={dialogRef} aria-busy={busy}>
+        <Dialog open={open} onClose={onClose} dismissDisabled={busy} closeOnBackdrop className="legacy-modal-host" labelledBy="guardrail-dialog-title" describedBy="guardrail-dialog-description">
+            <section className="modal-dialog guardrail-create-dialog" aria-busy={busy}>
                 <div className="modal-heading">
                     <div><p className="panel-kicker">Workspace policy</p><h2 id="guardrail-dialog-title">Create custom policy</h2><p id="guardrail-dialog-description" className="panel-copy">Publish a structured rule set. Versions are immutable after publication.</p></div>
                     <button className="icon-button modal-close" type="button" onClick={onClose} disabled={busy} aria-label="Close create policy dialog"><X size={16} aria-hidden="true" /></button>
@@ -204,8 +184,8 @@ function GuardrailPolicyDialog({
                 <form className="guardrail-dialog-form" onSubmit={(event) => void submit(event)}>
                     <div className="guardrail-form-grid"><label><span>Policy name <b aria-hidden="true">*</b></span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Outbound safety" required /></label><label><span>Description</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What does this policy protect?" rows={2} /></label></div>
                     <fieldset className="guardrail-rule-fieldset"><legend>First rule</legend>
-                        <div className="guardrail-form-grid two-up"><label><span>Rule identifier <b aria-hidden="true">*</b></span><input value={rule.id} onChange={(event) => setRule({ ...rule, id: event.target.value })} required /></label><label><span>Rule type</span><select value={rule.type} onChange={(event) => changeRuleType(event.target.value as GuardrailRule["type"])}><option value="REGEX">Regex</option><option value="SECRET_DETECTION">Secret detection</option><option value="PII_REDACTION">PII redaction</option><option value="TOOL_POLICY">Tool policy</option><option value="MAX_PAYLOAD_SIZE">Maximum payload size</option></select></label></div>
-                        <div className="guardrail-form-grid two-up"><label><span>Action</span><select value={rule.action} onChange={(event) => setRule({ ...rule, action: event.target.value as GuardrailRule["action"] })}><option value="BLOCK">Block</option><option value="REDACT">Redact</option><option value="REQUIRE_APPROVAL">Require approval · Phase 14</option></select></label>{rule.type === "REGEX" ? <label><span>Pattern</span><input value={rule.pattern ?? ""} onChange={(event) => setRule({ ...rule, pattern: event.target.value })} placeholder="forbidden phrase" /></label> : null}{rule.type === "MAX_PAYLOAD_SIZE" ? <label><span>Maximum bytes</span><input type="number" min={1} value={rule.max_bytes ?? 100000} onChange={(event) => setRule({ ...rule, max_bytes: Number(event.target.value) })} /></label> : null}{rule.type === "TOOL_POLICY" ? <label><span>Minimum risk</span><select value={rule.minimum_risk ?? "HIGH"} onChange={(event) => setRule({ ...rule, minimum_risk: event.target.value as GuardrailRule["minimum_risk"] })}><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option></select></label> : null}</div>
+                        <div className="guardrail-form-grid two-up"><label><span>Rule identifier <b aria-hidden="true">*</b></span><input value={rule.id} onChange={(event) => setRule({ ...rule, id: event.target.value })} required /></label><label><span>Rule type</span><PrimarySelectCompat value={rule.type} onChange={(event) => changeRuleType(event.target.value as GuardrailRule["type"])}><option value="REGEX">Regex</option><option value="SECRET_DETECTION">Secret detection</option><option value="PII_REDACTION">PII redaction</option><option value="TOOL_POLICY">Tool policy</option><option value="MAX_PAYLOAD_SIZE">Maximum payload size</option></PrimarySelectCompat></label></div>
+                        <div className="guardrail-form-grid two-up"><label><span>Action</span><PrimarySelectCompat value={rule.action} onChange={(event) => setRule({ ...rule, action: event.target.value as GuardrailRule["action"] })}><option value="BLOCK">Block</option><option value="REDACT">Redact</option><option value="REQUIRE_APPROVAL">Require approval · Phase 14</option></PrimarySelectCompat></label>{rule.type === "REGEX" ? <label><span>Pattern</span><input value={rule.pattern ?? ""} onChange={(event) => setRule({ ...rule, pattern: event.target.value })} placeholder="forbidden phrase" /></label> : null}{rule.type === "MAX_PAYLOAD_SIZE" ? <label><span>Maximum bytes</span><input type="number" min={1} value={rule.max_bytes ?? 100000} onChange={(event) => setRule({ ...rule, max_bytes: Number(event.target.value) })} /></label> : null}{rule.type === "TOOL_POLICY" ? <label><span>Minimum risk</span><PrimarySelectCompat value={rule.minimum_risk ?? "HIGH"} onChange={(event) => setRule({ ...rule, minimum_risk: event.target.value as GuardrailRule["minimum_risk"] })}><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option></PrimarySelectCompat></label> : null}</div>
                         {rule.type === "TOOL_POLICY" ? <label className="guardrail-checkbox-row"><input type="checkbox" checked={rule.side_effect_only ?? true} onChange={(event) => setRule({ ...rule, side_effect_only: event.target.checked })} /><span>Side-effect tools only</span></label> : null}
                         {rule.type === "PII_REDACTION" ? <div className="guardrail-choice-group"><span className="guardrail-choice-label">PII classes</span><div>{(["EMAIL", "PHONE", "PAYMENT_CARD"] as const).map((entity) => <label className="guardrail-checkbox-row" key={entity}><input type="checkbox" checked={rule.entities?.includes(entity) ?? true} onChange={(event) => setRule({ ...rule, entities: event.target.checked ? [...(rule.entities ?? []), entity] : (rule.entities ?? []).filter((item) => item !== entity) })} /><span>{entity.replace("_", " ")}</span></label>)}</div></div> : null}
                         <div className="guardrail-choice-group"><span className="guardrail-choice-label">Run this rule at</span><div>{hooks.map((hook) => <label className="guardrail-checkbox-row" key={hook}><input type="checkbox" disabled={rule.type === "TOOL_POLICY" && hook !== "TOOL_INPUT"} checked={rule.hooks?.includes(hook) ?? false} onChange={(event) => setRule({ ...rule, hooks: event.target.checked ? [...(rule.hooks ?? []), hook] : (rule.hooks ?? []).filter((item) => item !== hook) })} /><span>{hookLabel(hook)}</span></label>)}</div></div>
@@ -214,7 +194,7 @@ function GuardrailPolicyDialog({
                     <div className="modal-actions"><button className="button secondary-button" type="button" onClick={onClose} disabled={busy}>Cancel</button><button className="button primary-button" type="submit" disabled={busy || !workspace}>{busy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}Publish policy</button></div>
                 </form>
             </section>
-        </div>
+        </Dialog>
     );
 }
 

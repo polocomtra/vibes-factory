@@ -146,7 +146,7 @@ function JsonBlock({ title, value }: { title: string; value: unknown }) {
     return (
         <section className="trace-detail-section">
             <h3>{title}</h3>
-            <pre>{JSON.stringify(value, null, 2)}</pre>
+            <pre tabIndex={0}>{JSON.stringify(value, null, 2)}</pre>
         </section>
     );
 }

@@ -15,12 +15,64 @@ from ..models import (
     AgentRunState,
     Job,
     JobStatus,
+    PlanStatus,
     PlanTaskStatus,
     Run,
     RunEvent,
 )
 from .errors import RuntimeExecutionError
 from .planning import PlanProposal
+
+
+async def terminalize_incomplete_plan(
+    session: AsyncSession,
+    run: Run,
+    *,
+    error_code: str,
+) -> None:
+    """Fail active plan work when its parent run terminates unsuccessfully.
+
+    Completed tasks are immutable historical work. A task that was running is
+    failed with the normalized run error; tasks that never started are skipped.
+    The caller must already have validated ownership of and locked the run.
+    """
+    plans = list(
+        (
+            await session.scalars(
+                select(AgentPlan).where(
+                    AgentPlan.run_id == run.id,
+                    AgentPlan.workspace_id == run.workspace_id,
+                )
+            )
+        ).all()
+    )
+    if not plans:
+        return
+
+    plan_ids = [plan.id for plan in plans]
+    for plan in plans:
+        if plan.status == PlanStatus.ACTIVE:
+            plan.status = PlanStatus.FAILED
+
+    unfinished_tasks = list(
+        (
+            await session.scalars(
+                select(AgentPlanTask).where(
+                    AgentPlanTask.plan_id.in_(plan_ids),
+                    AgentPlanTask.workspace_id == run.workspace_id,
+                    AgentPlanTask.status.in_(
+                        [PlanTaskStatus.RUNNING, PlanTaskStatus.PENDING]
+                    ),
+                )
+            )
+        ).all()
+    )
+    for task in unfinished_tasks:
+        if task.status == PlanTaskStatus.RUNNING:
+            task.status = PlanTaskStatus.FAILED
+            task.result = task.result or {"error_code": error_code}
+        else:
+            task.status = PlanTaskStatus.SKIPPED
 
 
 class AgentPlanStore:

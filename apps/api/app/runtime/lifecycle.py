@@ -416,10 +416,7 @@ class RunLifecycle:
         execution_context: ExecutionContext | None = None,
         citations: tuple[Citation, ...] | None = None,
     ) -> AgentRunResult:
-        if (
-            execution_context is not None
-            and execution_context.counters.get("execution_epoch") is not None
-        ):
+        if execution_context is not None:
             await self._assert_execution_owner(run, execution_context)
         del user_message
         output_citations = citations if citations is not None else request.citations
@@ -660,6 +657,9 @@ class RunLifecycle:
             run.metadata_json = {**run.metadata_json, "budget_usage": run.usage}
             run.completed_at = now
             await self.accounting.refresh_run_accounting(run)
+            from .plan_store import terminalize_incomplete_plan
+
+            await terminalize_incomplete_plan(self.session, run, error_code=error.code)
         active_spans = list(
             (
                 await self.session.scalars(
@@ -676,13 +676,20 @@ class RunLifecycle:
         }
         if error.code == "STRUCTURED_OUTPUT_INVALID" and error.details:
             span_error["details"] = error.details
+        terminal_status = (
+            SpanStatus.CANCELLED if error.code == "RUN_CANCELLED" else SpanStatus.FAILED
+        )
         for span in (root_span, context_span, model_span, *active_spans):
             if span is not None and span.status == SpanStatus.RUNNING:
-                span.status = SpanStatus.FAILED
+                span.status = terminal_status
                 span.error_json = span_error
                 span.completed_at = now
         if trace is not None:
-            trace.status = TraceStatus.FAILED
+            trace.status = (
+                TraceStatus.CANCELLED
+                if error.code == "RUN_CANCELLED"
+                else TraceStatus.FAILED
+            )
             trace.completed_at = now
         if run is not None and run.execution_mode == "async":
             from .plan_store import AgentPlanStore
@@ -715,7 +722,7 @@ class RunLifecycle:
                 status_code=409,
             )
         epoch = execution_context.counters.get("execution_epoch")
-        if epoch is None or (
+        if (
             execution_context.root_run_id is not None
             and execution_context.root_run_id != run.id
         ):
@@ -726,7 +733,7 @@ class RunLifecycle:
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if current is None or current.execution_epoch != epoch:
+        if current is None or (epoch is not None and current.execution_epoch != epoch):
             raise RuntimeExecutionError(
                 "RUN_EXECUTION_OWNERSHIP_LOST",
                 "The execution no longer owns this run.",

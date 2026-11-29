@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { PrimarySelectCompat } from "./primary-select";
 
 export const PAGE_SIZE_OPTIONS = [6, 12, 18, 24, 30, 48] as const;
 
@@ -55,8 +56,8 @@ export function PaginationControls({
             <nav className="pagination-controls" aria-label={ariaLabel}>
                 <label className="pagination-page-size">
                     <span>Items per page</span>
-                    <select
-                        value={pageSize}
+                    <PrimarySelectCompat
+                        value={String(pageSize)}
                         aria-label="Items per page"
                         disabled={disabled}
                         onChange={(event) => {
@@ -69,7 +70,7 @@ export function PaginationControls({
                                 {option}
                             </option>
                         ))}
-                    </select>
+                    </PrimarySelectCompat>
                 </label>
                 <span className="pagination-summary" aria-live="polite">
                     {totalItems

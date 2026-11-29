@@ -39,6 +39,7 @@ import remarkGfm from "remark-gfm";
 
 import { AppShell } from "../../../../components/app-shell";
 import { ApprovalDecisionCard } from "../../../../components/approval-decision-card";
+import { Dialog } from "../../../../components/dialog";
 import { AttachmentControls, AttachmentStatus, MessageAttachments, usePlaygroundAttachments } from "../../../../components/playground-attachments";
 import { PrimarySelect } from "../../../../components/primary-select";
 import { PrimaryTextArea } from "../../../../components/primary-text-field";
@@ -517,7 +518,7 @@ const markdownComponents: Components = {
                     <span>{language}</span>
                     <CopyButton text={code} label={`Copy ${language} block`} />
                 </div>
-                <pre>
+                <pre tabIndex={0}>
                     <code className={codeElement?.props.className}>{code}</code>
                 </pre>
             </div>
@@ -626,7 +627,7 @@ function ResearchSourceCard({
                         {error ? <p className="source-snapshot-error" role="alert">{error}</p> : null}
                         {snapshot ? (
                             <>
-                                <pre className="source-snapshot-content">{snapshot}</pre>
+                                <pre tabIndex={0} className="source-snapshot-content">{snapshot}</pre>
                                 {hasMore ? (
                                     <button
                                         type="button"
@@ -704,9 +705,6 @@ function RunArtifactsPanel({
     const [fullViewArtifact, setFullViewArtifact] = useState<RunArtifact | null>(null);
     const [fullViewContent, setFullViewContent] = useState<string | null>(null);
     const [fullViewLoading, setFullViewLoading] = useState(false);
-    const fullViewCloseRef = useRef<HTMLButtonElement>(null);
-    const fullViewDialogRef = useRef<HTMLElement>(null);
-    const previousFullViewFocusRef = useRef<HTMLElement | null>(null);
 
     const fetchCompleteContent = async (artifactId: string) => {
         if (!runId) throw new Error("No run is selected.");
@@ -779,46 +777,6 @@ function RunArtifactsPanel({
     };
 
     const closeFullView = useCallback(() => setFullViewArtifact(null), []);
-
-    useEffect(() => {
-        if (!fullViewArtifact) return;
-        previousFullViewFocusRef.current = document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
-        const previousBodyOverflow = document.body.style.overflow;
-        const previousBodyPaddingRight = document.body.style.paddingRight;
-        const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
-        document.body.style.overflow = "hidden";
-        if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`;
-        const focusFrame = window.requestAnimationFrame(() => fullViewCloseRef.current?.focus({ preventScroll: true }));
-        function onKeyDown(event: KeyboardEvent) {
-            if (event.key === "Escape") {
-                event.preventDefault();
-                closeFullView();
-                return;
-            }
-            if (event.key !== "Tab" || !fullViewDialogRef.current) return;
-            const focusable = Array.from(fullViewDialogRef.current.querySelectorAll<HTMLElement>("button:not(:disabled), [href], [tabindex]:not([tabindex='-1'])"));
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first?.focus();
-            }
-        }
-        document.addEventListener("keydown", onKeyDown);
-        return () => {
-            window.cancelAnimationFrame(focusFrame);
-            document.removeEventListener("keydown", onKeyDown);
-            document.body.style.overflow = previousBodyOverflow;
-            document.body.style.paddingRight = previousBodyPaddingRight;
-            previousFullViewFocusRef.current?.focus({ preventScroll: true });
-            previousFullViewFocusRef.current = null;
-        };
-    }, [closeFullView, fullViewArtifact]);
 
     useEffect(() => {
         let cancelled = false;
@@ -919,7 +877,7 @@ function RunArtifactsPanel({
                                     {content === undefined || contentLoading === artifact.id ? (
                                         <p className="panel-copy" role="status">Loading saved content…</p>
                                     ) : (
-                                        <pre>{content}</pre>
+                                        <pre tabIndex={0}>{content}</pre>
                                     )}
                                     <div className="run-artifact-actions">
                                         <button className="button secondary-button" type="button" disabled={contentLoading === artifact.id} onClick={() => void openFullView(artifact)}>
@@ -946,17 +904,17 @@ function RunArtifactsPanel({
                 })}
             </ul>
             {fullViewArtifact ? createPortal(
-                <div className="trace-modal-backdrop workflow-output-modal-backdrop artifact-full-view-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeFullView(); }}>
-                    <section className="workflow-output-modal artifact-full-view-modal" role="dialog" aria-modal="true" aria-labelledby={`artifact-full-view-${fullViewArtifact.id}`} ref={fullViewDialogRef}>
+                <Dialog open onClose={closeFullView} closeOnBackdrop className="trace-modal-backdrop workflow-output-modal-backdrop artifact-full-view-backdrop" labelledBy={`artifact-full-view-${fullViewArtifact.id}`}>
+                    <section className="workflow-output-modal artifact-full-view-modal">
                         <header className="workflow-output-modal-header">
                             <div><span className="eyebrow">Artifact · {fullViewArtifact.artifact_type.replaceAll("_", " ")}</span><h2 id={`artifact-full-view-${fullViewArtifact.id}`}>{fullViewArtifact.title}</h2></div>
-                            <button ref={fullViewCloseRef} className="icon-button" type="button" aria-label="Close artifact full view" onClick={closeFullView}><X size={17} aria-hidden="true" /></button>
+                            <button className="icon-button" type="button" aria-label="Close artifact full view" onClick={closeFullView}><X size={17} aria-hidden="true" /></button>
                         </header>
                         <div className="workflow-output-modal-body">
-                            {fullViewLoading ? <p className="panel-copy" role="status">Loading complete artifact…</p> : fullViewContent !== null ? fullViewArtifact.mime_type.includes("markdown") ? <article className="message-content workflow-output-expanded-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{fullViewContent}</ReactMarkdown></article> : <pre className="artifact-full-view-plain">{fullViewContent}</pre> : null}
+                            {fullViewLoading ? <p className="panel-copy" role="status">Loading complete artifact…</p> : fullViewContent !== null ? fullViewArtifact.mime_type.includes("markdown") ? <article className="message-content workflow-output-expanded-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{fullViewContent}</ReactMarkdown></article> : <pre tabIndex={0} className="artifact-full-view-plain">{fullViewContent}</pre> : null}
                         </div>
                     </section>
-                </div>,
+                </Dialog>,
                 document.body,
             ) : null}
         </section>
@@ -978,67 +936,11 @@ function PlaygroundMessage({
 }) {
     const content = textOf(message);
     const [expandedOutputOpen, setExpandedOutputOpen] = useState(false);
-    const expandOutputButtonRef = useRef<HTMLButtonElement>(null);
-    const expandedOutputCloseRef = useRef<HTMLButtonElement>(null);
-    const expandedOutputDialogRef = useRef<HTMLElement>(null);
-    const previousOutputFocusRef = useRef<HTMLElement | null>(null);
     const canExpandOutput =
         message.role === "ASSISTANT" && content.length >= 1600;
     const closeExpandedOutput = useCallback(() => {
         setExpandedOutputOpen(false);
     }, []);
-
-    useEffect(() => {
-        if (!expandedOutputOpen) return;
-        previousOutputFocusRef.current =
-            document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : expandOutputButtonRef.current;
-        const previousBodyOverflow = document.body.style.overflow;
-        const previousBodyPaddingRight = document.body.style.paddingRight;
-        const scrollbarWidth =
-            window.innerWidth - document.documentElement.clientWidth;
-        document.body.style.overflow = "hidden";
-        if (scrollbarWidth > 0)
-            document.body.style.paddingRight = `${scrollbarWidth}px`;
-        const focusFrame = window.requestAnimationFrame(() =>
-            expandedOutputCloseRef.current?.focus({ preventScroll: true }),
-        );
-        function handleDialogKeyDown(event: KeyboardEvent) {
-            if (event.key === "Escape") {
-                event.preventDefault();
-                closeExpandedOutput();
-                return;
-            }
-            if (event.key !== "Tab") return;
-            const dialog = expandedOutputDialogRef.current;
-            if (!dialog) return;
-            const focusable = Array.from(
-                dialog.querySelectorAll<HTMLElement>(
-                    'button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
-                ),
-            );
-            if (focusable.length === 0) return;
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-            }
-        }
-        document.addEventListener("keydown", handleDialogKeyDown);
-        return () => {
-            window.cancelAnimationFrame(focusFrame);
-            document.removeEventListener("keydown", handleDialogKeyDown);
-            document.body.style.overflow = previousBodyOverflow;
-            document.body.style.paddingRight = previousBodyPaddingRight;
-            previousOutputFocusRef.current?.focus({ preventScroll: true });
-            previousOutputFocusRef.current = null;
-        };
-    }, [closeExpandedOutput, expandedOutputOpen]);
 
     if (message.role === "TOOL") return null;
     const usedExternalResearch = tools.some(
@@ -1090,7 +992,6 @@ function PlaygroundMessage({
             <div className="message-actions">
                 {canExpandOutput ? (
                     <button
-                        ref={expandOutputButtonRef}
                         className="message-copy-button message-expand-button"
                         type="button"
                         aria-label="Open full-screen response"
@@ -1105,20 +1006,10 @@ function PlaygroundMessage({
             {citations.length > 0 ? <SourcesPanel citations={citations} runId={message.run_id} /> : null}
             {expandedOutputOpen
                 ? createPortal(
-                      <div
-                          className="trace-modal-backdrop workflow-output-modal-backdrop"
-                          role="presentation"
-                          onMouseDown={(event) => {
-                              if (event.target === event.currentTarget)
-                                  closeExpandedOutput();
-                          }}
-                      >
+                      <Dialog open onClose={closeExpandedOutput} closeOnBackdrop className="trace-modal-backdrop workflow-output-modal-backdrop" labelledBy={`expanded-chat-output-${message.id}`}>
                           <section
                               className="workflow-output-modal"
-                              role="dialog"
-                              aria-modal="true"
                               aria-labelledby={`expanded-chat-output-${message.id}`}
-                              ref={expandedOutputDialogRef}
                           >
                               <header className="workflow-output-modal-header">
                                   <div>
@@ -1130,7 +1021,6 @@ function PlaygroundMessage({
                                       </h2>
                                   </div>
                                   <button
-                                      ref={expandedOutputCloseRef}
                                       className="icon-button"
                                       type="button"
                                       aria-label="Close full-screen response"
@@ -1150,7 +1040,7 @@ function PlaygroundMessage({
                                   </article>
                               </div>
                           </section>
-                      </div>,
+                      </Dialog>,
                       document.body,
                   )
                 : null}
@@ -1169,42 +1059,6 @@ function TraceInspector({
     const [spans, setSpans] = useState<Span[]>([]);
     const [selected, setSelected] = useState<Span | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [portalReady, setPortalReady] = useState(false);
-    const closeButtonRef = useRef<HTMLButtonElement>(null);
-    const previouslyFocusedRef = useRef<HTMLElement | null>(null);
-
-    useEffect(() => {
-        previouslyFocusedRef.current =
-            document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null;
-        const previousBodyOverflow = document.body.style.overflow;
-        const previousBodyPaddingRight = document.body.style.paddingRight;
-        const scrollbarWidth =
-            window.innerWidth - document.documentElement.clientWidth;
-
-        document.body.style.overflow = "hidden";
-        if (scrollbarWidth > 0)
-            document.body.style.paddingRight = `${scrollbarWidth}px`;
-        document.body.classList.add("trace-modal-open");
-        setPortalReady(true);
-        return () => {
-            document.body.style.overflow = previousBodyOverflow;
-            document.body.style.paddingRight = previousBodyPaddingRight;
-            document.body.classList.remove("trace-modal-open");
-            previouslyFocusedRef.current?.focus({ preventScroll: true });
-            previouslyFocusedRef.current = null;
-        };
-    }, []);
-
-    useEffect(() => {
-        if (!portalReady) return;
-        const focusFrame = window.requestAnimationFrame(() =>
-            closeButtonRef.current?.focus({ preventScroll: true }),
-        );
-        return () => window.cancelAnimationFrame(focusFrame);
-    }, [portalReady]);
-
     useEffect(() => {
         let cancelled = false;
         void (async () => {
@@ -1252,20 +1106,10 @@ function TraceInspector({
                 : []
             : [];
 
-    if (!portalReady) return null;
-
-    return createPortal(
-        <div
-            className="trace-modal-backdrop"
-            role="presentation"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onClose();
-            }}
-        >
+    return (
+        <Dialog open onClose={onClose} closeOnBackdrop className="trace-modal-backdrop" labelledBy="trace-title">
             <section
                 className="trace-inspector"
-                role="dialog"
-                aria-modal="true"
                 aria-labelledby="trace-title"
             >
                 <header className="trace-inspector-header">
@@ -1278,7 +1122,6 @@ function TraceInspector({
                         </p>
                     </div>
                     <button
-                        ref={closeButtonRef}
                         className="icon-button"
                         type="button"
                         aria-label="Close trace inspector"
@@ -1506,7 +1349,7 @@ function TraceInspector({
                                         </section>
                                     ) : null}
                                     <h4>Attributes</h4>
-                                    <pre>
+                                    <pre tabIndex={0}>
                                         {JSON.stringify(
                                             selected.attributes,
                                             null,
@@ -1516,7 +1359,7 @@ function TraceInspector({
                                     {selected.input ? (
                                         <>
                                             <h4>Input</h4>
-                                            <pre>
+                                            <pre tabIndex={0}>
                                                 {JSON.stringify(
                                                     selected.input,
                                                     null,
@@ -1528,7 +1371,7 @@ function TraceInspector({
                                     {selected.output ? (
                                         <>
                                             <h4>Output</h4>
-                                            <pre>
+                                            <pre tabIndex={0}>
                                                 {JSON.stringify(
                                                     selected.output,
                                                     null,
@@ -1540,7 +1383,7 @@ function TraceInspector({
                                     {selected.error ? (
                                         <>
                                             <h4>Error</h4>
-                                            <pre>
+                                            <pre tabIndex={0}>
                                                 {JSON.stringify(
                                                     selected.error,
                                                     null,
@@ -1559,8 +1402,7 @@ function TraceInspector({
                     </div>
                 )}
             </section>
-        </div>,
-        document.body,
+        </Dialog>
     );
 }
 
@@ -1580,6 +1422,10 @@ export default function PlaygroundPage() {
     const [composer, setComposer] = useState("");
     const [lastRun, setLastRun] = useState<Run | null>(null);
     const [runPlan, setRunPlan] = useState<RunPlan | null>(null);
+    const planInterrupted = Boolean(
+        runPlan?.status === "ACTIVE" &&
+        (lastRun?.status === "FAILED" || lastRun?.status === "CANCELLED"),
+    );
     const [runDetailsView, setRunDetailsView] = useState<"overview" | "plan" | "artifacts">("overview");
     const [sessionTraces, setSessionTraces] = useState<TraceListItem[]>([]);
     const [tracesLoading, setTracesLoading] = useState(false);
@@ -1980,7 +1826,7 @@ export default function PlaygroundPage() {
     const hasTerminalRunWithoutDelegation =
         !busy &&
         lastRun !== null &&
-        (lastRun.status === "COMPLETED" || lastRun.status === "FAILED") &&
+        (lastRun.status === "COMPLETED" || lastRun.status === "FAILED" || lastRun.status === "CANCELLED") &&
         childActivities.length === 0;
 
     async function newSession() {
@@ -2053,7 +1899,7 @@ export default function PlaygroundPage() {
         abortControllerRef.current = controller;
         let activeRunId: string | null = null;
         try {
-            let terminal: "COMPLETED" | "FAILED" | null = null;
+            let terminal: "COMPLETED" | "FAILED" | "CANCELLED" | null = null;
             let failureMessage: string | null = null;
             const versionConfig = await fetchVersion(agentId, selectedVersionId);
             if (versionConfig.runtime_config.execution_strategy === "PLAN_AND_EXECUTE") {
@@ -2200,16 +2046,18 @@ export default function PlaygroundPage() {
                     terminal = "COMPLETED";
                     break;
                 } else if (event.event === "run.failed") {
-                    terminal = "FAILED";
-                    failureMessage = event.data.error.code.startsWith("GUARDRAIL") || event.data.error.code.startsWith("TOOL_") && event.data.error.code.includes("GUARDRAIL")
-                        ? `${event.data.error.message} Review the agent's Guardrails tab to adjust the next published version.`
-                        : event.data.error.message;
+                    terminal = event.data.error.code === "RUN_CANCELLED" ? "CANCELLED" : "FAILED";
+                    failureMessage = terminal === "CANCELLED"
+                        ? null
+                        : event.data.error.code.startsWith("GUARDRAIL") || event.data.error.code.startsWith("TOOL_") && event.data.error.code.includes("GUARDRAIL")
+                          ? `${event.data.error.message} Review the agent's Guardrails tab to adjust the next published version.`
+                          : event.data.error.message;
                     break;
                 }
             }
             }
             flushDelta();
-            let resolvedStatus: "COMPLETED" | "FAILED" | "WAITING_APPROVAL" | null = terminal;
+            let resolvedStatus: "COMPLETED" | "FAILED" | "CANCELLED" | "WAITING_APPROVAL" | null = terminal;
             if (activeRunId) {
                 const run = await fetchRun(activeRunId);
                 setLastRun(run);
@@ -2225,6 +2073,8 @@ export default function PlaygroundPage() {
                         ? "COMPLETED"
                         : run.status === "FAILED"
                           ? "FAILED"
+                          : run.status === "CANCELLED"
+                            ? "CANCELLED"
                           : run.status === "WAITING_APPROVAL"
                             ? "WAITING_APPROVAL"
                           : terminal;
@@ -2264,6 +2114,7 @@ export default function PlaygroundPage() {
             setToolActivity(null);
             if (resolvedStatus === "FAILED")
                 setError(failureMessage ?? "The run failed. Try again.");
+            else if (resolvedStatus === "CANCELLED") setError(null);
         } catch (reason: unknown) {
             if (
                 activeRunId &&
@@ -2460,7 +2311,7 @@ export default function PlaygroundPage() {
                         </button>
                     </section>
                 ) : (
-                    <main className="playground-layout">
+                    <section className="playground-layout">
                         <section className="panel playground-chat-panel">
                             <div className="playground-panel-heading">
                                 <div>
@@ -2990,8 +2841,13 @@ export default function PlaygroundPage() {
                                             <span className="panel-kicker">Plan &amp; Execute</span>
                                             <h2>Task progress</h2>
                                         </div>
-                                        <StatusBadge status={runPlan.status} />
+                                        <StatusBadge status={planInterrupted ? "INTERRUPTED" : runPlan.status} />
                                     </div>
+                                    {planInterrupted ? (
+                                        <p className="panel-copy" role="status">
+                                            This plan was interrupted when its parent run {lastRun?.status === "CANCELLED" ? "was cancelled" : "failed"}. Historical plan and task records have not been changed.
+                                        </p>
+                                    ) : null}
                                     <p className="panel-copy">
                                         {runPlan.tasks.filter((task) => task.status === "COMPLETED").length} of {runPlan.tasks.length} tasks completed
                                         {runPlan.replan_count ? ` · ${runPlan.replan_count} replans` : ""}
@@ -2999,7 +2855,13 @@ export default function PlaygroundPage() {
                                     <ol className="planned-task-list">
                                         {runPlan.tasks.map((task) => (
                                             <li key={task.id} className={`planned-task ${task.status.toLowerCase()}`}>
-                                                <span className="planned-task-status">{task.status.replaceAll("_", " ")}</span>
+                                                <span className="planned-task-status">
+                                                    {planInterrupted && task.status === "RUNNING"
+                                                        ? "INTERRUPTED"
+                                                        : planInterrupted && task.status === "PENDING"
+                                                          ? "NOT STARTED"
+                                                          : task.status.replaceAll("_", " ")}
+                                                </span>
                                                 <strong>{task.description}</strong>
                                                 {task.result?.summary ? (
                                                     <small className="planned-task-output">
@@ -3021,7 +2883,7 @@ export default function PlaygroundPage() {
                                 </div>
                             </section>
                         </aside>
-                    </main>
+                    </section>
                 )}
                 {traceRunId ? (
                     <TraceInspector

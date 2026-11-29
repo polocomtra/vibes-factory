@@ -190,7 +190,7 @@ function PlaygroundLauncherContent() {
       ) : agents.length === 0 ? (
         <section className="panel agent-empty-state playground-empty"><Sparkles size={30} aria-hidden="true" /><h2>No agents available</h2><p className="panel-copy">Create and publish an agent before opening a runtime session.</p><button className="button primary-button" type="button" onClick={() => router.push("/agents/new")}>Create agent</button></section>
       ) : (
-        <main className="playground-launcher-layout">
+        <section className="playground-launcher-layout">
           <section className="panel playground-picker-panel" aria-labelledby="agent-picker-title">
             <div className="panel-heading"><div><span className="panel-kicker">Step 01</span><h2 id="agent-picker-title">Choose an agent</h2><p className="panel-copy">Only published versions can be executed.</p></div><Bot size={18} aria-hidden="true" /></div>
             <label className="playground-search"><Search size={15} aria-hidden="true" /><span className="sr-only">Search agents</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name or slug…" /></label>
@@ -203,7 +203,7 @@ function PlaygroundLauncherContent() {
             <div className="panel-heading"><div><span className="panel-kicker">Step 02</span><h2 id="session-picker-title">Choose a session</h2><p className="panel-copy">{selectedAgent ? `Continue ${selectedAgent.name} with its saved context.` : "Select an agent to load its sessions."}</p></div>{selectedAgent && selectedAgent.latest_version_number > 0 ? <button className="button primary-button session-header-create-button" type="button" onClick={() => void startNewSession()} disabled={busy || sessionsLoading}><Plus size={14} aria-hidden="true" />{busy ? "Creating…" : "Create new session"}</button> : <Clock3 size={18} aria-hidden="true" />}</div>
             {!selectedAgent ? <div className="playground-picker-empty"><Bot size={24} aria-hidden="true" /><strong>Select an agent</strong><span>Its sessions will appear here.</span></div> : selectedAgent.latest_version_number === 0 ? <div className="playground-picker-empty"><CircleAlert size={24} aria-hidden="true" /><strong>Publish a version first</strong><span>This agent only has mutable draft state.</span><button className="text-button" type="button" onClick={() => router.push(`/agents/${selectedAgent.id}`)}>Open agent configuration →</button></div> : sessionsLoading ? <div className="playground-picker-empty"><LoaderCircle className="spin" size={20} aria-hidden="true" /><span>Loading sessions…</span></div> : <div className="session-list" aria-label={`${selectedAgent.name} sessions`}>{sessions.length === 0 ? <div className="playground-picker-empty compact"><Clock3 size={24} aria-hidden="true" /><strong>No sessions yet</strong><span>Start a new conversation for this agent.</span><button className="button primary-button session-create-button" type="button" onClick={() => void startNewSession()} disabled={busy}><Plus size={15} aria-hidden="true" />{busy ? "Creating…" : "Create new session"}</button></div> : sessions.map((session) => <SessionItem key={session.id} session={session} selected={session.id === selectedSessionId} onSelect={() => setSelectedSessionId(session.id)} onContinue={() => router.push(`/agents/${selectedAgent.id}/playground?session_id=${session.id}`)} onRename={(title) => renameSession(session.id, title)} />)}</div>}
           </section>
-        </main>
+        </section>
       )}
     </AppShell>
   );

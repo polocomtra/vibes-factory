@@ -76,6 +76,7 @@ def test_monitoring_query_scopes_workspace_period_and_excludes_evaluation() -> N
     assert end in compiled.params.values()
     assert "runs.metadata" in str(compiled)
     assert "evaluation_results" in str(compiled)
+    assert "coalesce(" in str(compiled).lower()
 
 
 def test_monitoring_api_routes_are_exposed_in_openapi() -> None:

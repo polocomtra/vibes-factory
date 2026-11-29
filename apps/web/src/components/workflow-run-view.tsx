@@ -17,7 +17,12 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ApprovalDecisionCard } from "./approval-decision-card";
+import { Dialog } from "./dialog";
 import { apiFetch, readApiError } from "../lib/api";
+import {
+  findWorkflowMarkdown,
+  workflowOutputMarkdown,
+} from "../lib/workflow-output";
 import {
   fetchWorkflowNodeRuns,
   fetchWorkflowRun,
@@ -41,10 +46,6 @@ function readableEvent(event: string) {
   return event.replaceAll(".", " · ");
 }
 
-function jsonText(value: unknown) {
-  return JSON.stringify(value ?? {}, null, 2);
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
@@ -53,15 +54,6 @@ function humanizeKey(key: string) {
   return key
     .replaceAll("_", " ")
     .replace(/\b\w/g, (character) => character.toUpperCase());
-}
-
-function findMarkdown(value: unknown): string | null {
-  if (typeof value === "string") return value;
-  if (!isRecord(value)) return null;
-  for (const key of ["markdown", "text", "content", "value"]) {
-    if (typeof value[key] === "string") return value[key] as string;
-  }
-  return isRecord(value.output) ? findMarkdown(value.output) : null;
 }
 
 function TraceValue({ value }: { value: unknown }): ReactNode {
@@ -83,7 +75,7 @@ function traceMetadata(value: unknown, markdown: string | null) {
 }
 
 function TracePayloadSection({ title, value, compact = false, onExpand }: { title: string; value: unknown; compact?: boolean; onExpand?: (title: string, markdown: string) => void }) {
-  const markdown = findMarkdown(value);
+  const markdown = findWorkflowMarkdown(value);
   // Structured payloads are already rendered by TraceValue. Metadata cards are
   // only supplemental when a payload has a readable markdown response; using
   // both views for the same object duplicates fields such as `topic`.
@@ -100,16 +92,6 @@ function TracePayloadSection({ title, value, compact = false, onExpand }: { titl
 function TraceUsageSection({ usage }: { usage: Record<string, unknown> }) {
   const entries = Object.entries(usage);
   return <section className="workflow-trace-data-section compact"><div className="workflow-trace-data-heading"><div><h4>Usage</h4><small>Model consumption for this node</small></div></div>{entries.length > 0 ? <div className="workflow-trace-usage-grid">{entries.map(([key, value]) => <div key={key}><span>{humanizeKey(key)}</span><strong>{String(value)}</strong></div>)}</div> : <div className="workflow-trace-empty-value">No usage data available</div>}</section>;
-}
-
-function outputMarkdown(output: Record<string, unknown> | null) {
-  if (!output) return "";
-  if (Object.keys(output).length === 0) return "";
-  for (const key of ["markdown", "text", "content", "value"]) {
-    const value = output[key];
-    if (typeof value === "string") return value;
-  }
-  return `\`\`\`json\n${jsonText(output)}\n\`\`\``;
 }
 
 function tokenCount(usage: Record<string, unknown>) {
@@ -157,8 +139,6 @@ export function WorkflowRunView({ runId, onSelectNode, onNodeRunsChange, selecte
   const [expandedOutput, setExpandedOutput] = useState<{ title: string; markdown: string } | null>(null);
   const [connection, setConnection] = useState<"Connected" | "Reconnecting" | "Polling">("Reconnecting");
   const [error, setError] = useState<string | null>(null);
-  const outputModalRef = useRef<HTMLElement>(null);
-  const outputModalCloseRef = useRef<HTMLButtonElement>(null);
   const terminal = run ? ["COMPLETED", "FAILED", "CANCELLED"].includes(run.status) : false;
 
   useEffect(() => {
@@ -303,42 +283,7 @@ export function WorkflowRunView({ runId, onSelectNode, onNodeRunsChange, selecte
     [run],
   );
   const completedNodes = nodeRuns.filter((nodeRun) => nodeRun.status === "COMPLETED").length;
-  const markdown = outputMarkdown(run?.output ?? null);
-
-  useEffect(() => {
-    if (!expandedOutput) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    const dialog = outputModalRef.current;
-    document.body.style.overflow = "hidden";
-    const frame = window.requestAnimationFrame(() => outputModalCloseRef.current?.focus());
-    function handleDialogKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setExpandedOutput(null);
-        return;
-      }
-      if (event.key !== "Tab" || !dialog) return;
-      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])'));
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-    document.addEventListener("keydown", handleDialogKeyDown);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener("keydown", handleDialogKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus({ preventScroll: true });
-    };
-  }, [expandedOutput]);
+  const markdown = workflowOutputMarkdown(run?.output ?? null);
 
   if (!run) return <section className="panel agent-state"><LoaderCircle className="spin" size={18} />Loading run…</section>;
 
@@ -474,12 +419,12 @@ export function WorkflowRunView({ runId, onSelectNode, onNodeRunsChange, selecte
           ) : <section className="workflow-trace-panel"><p className="workflow-inspector-hint">Select a node event to inspect its input, output, usage and duration.</p></section>}
         </aside>
       </section>
-      {expandedOutput ? <div className="trace-modal-backdrop workflow-output-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpandedOutput(null); }}>
-        <section className="workflow-output-modal" role="dialog" aria-modal="true" aria-labelledby="workflow-expanded-output-title" ref={outputModalRef}>
-          <header className="workflow-output-modal-header"><div><span className="eyebrow">Expanded output</span><h2 id="workflow-expanded-output-title">{expandedOutput.title}</h2></div><button ref={outputModalCloseRef} className="icon-button" type="button" aria-label="Close expanded output" onClick={() => setExpandedOutput(null)}><X size={17} aria-hidden="true" /></button></header>
+      <Dialog open={Boolean(expandedOutput)} onClose={() => setExpandedOutput(null)} className="trace-modal-backdrop workflow-output-modal-backdrop" labelledBy="workflow-expanded-output-title">
+        {expandedOutput ? <section className="workflow-output-modal">
+          <header className="workflow-output-modal-header"><div><span className="eyebrow">Expanded output</span><h2 id="workflow-expanded-output-title">{expandedOutput.title}</h2></div><button className="icon-button" type="button" aria-label="Close expanded output" onClick={() => setExpandedOutput(null)}><X size={17} aria-hidden="true" /></button></header>
           <div className="workflow-output-modal-body"><article className="workflow-output-markdown workflow-output-expanded-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ table: ({ children }) => <div className="workflow-output-table-scroll" role="region" aria-label="Scrollable output table" tabIndex={0}><table>{children}</table></div> }}>{expandedOutput.markdown}</ReactMarkdown></article></div>
-        </section>
-      </div> : null}
+        </section> : null}
+      </Dialog>
     </div>
   );
 }
