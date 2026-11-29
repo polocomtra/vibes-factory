@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
+import { AgentCreateDialog } from "../../components/agent-create-dialog";
 import { DeleteAction } from "../../components/delete-action";
 import { PaginationControls } from "../../components/pagination-controls";
 import { Badge, EmptyState, PageHeader, PrimaryButton, ResourceCard, StatusBadge } from "../../components/primary-ui";
@@ -36,6 +37,7 @@ function AgentsContent() {
   const [error, setError] = useState<string | null>(null);
   const [confirmingAgentId, setConfirmingAgentId] = useState<string | null>(null);
   const [deletingAgentId, setDeletingAgentId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   useEffect(() => {
     if (!workspace) {
@@ -74,7 +76,7 @@ function AgentsContent() {
 
   return (
       <div className="pagination-page">
-        <PageHeader eyebrow="VibesFactory / Build" title="Agents" description="Create, configure and publish immutable agent versions." actions={<PrimaryButton variant="primary" type="button" onClick={() => router.push("/agents/new")}><Plus size={16} aria-hidden="true" />New agent</PrimaryButton>} />
+        <PageHeader eyebrow="VibesFactory / Build" title="Agents" description="Create, configure and publish immutable agent versions." actions={<PrimaryButton variant="primary" type="button" onClick={() => setCreateOpen(true)}><Plus size={16} aria-hidden="true" />New agent</PrimaryButton>} />
 
       {!workspace && workspaceStatus === "loading" ? <section className="panel agent-state" role="status"><LoaderCircle className="spin" size={18} aria-hidden="true" />Loading workspace…</section> : null}
       {!workspace && workspaceStatus === "ready" && !error ? (
@@ -92,7 +94,7 @@ function AgentsContent() {
         </section>
         {error ? <div className="form-error agent-alert" role="alert">{error}</div> : null}
         {loading ? <section className="panel agent-state"><LoaderCircle className="spin" size={18} aria-hidden="true" />Loading agents…</section> : null}
-        {!loading && !error && agents.length === 0 ? <section className="panel agent-empty-state"><Sparkles size={28} aria-hidden="true" /><h2>No agents yet</h2><p className="panel-copy">Start with a focused instruction and publish your first immutable version.</p><button className="button primary-button" type="button" onClick={() => router.push("/agents/new")}><Plus size={15} aria-hidden="true" />Create agent</button></section> : null}
+        {!loading && !error && agents.length === 0 ? <section className="panel agent-empty-state"><Sparkles size={28} aria-hidden="true" /><h2>No agents yet</h2><p className="panel-copy">Start with a focused instruction and publish your first immutable version.</p><button className="button primary-button" type="button" onClick={() => setCreateOpen(true)}><Plus size={15} aria-hidden="true" />Create agent</button></section> : null}
         {!loading && agents.length > 0 ? <>
           <section className="agent-grid">
             {visibleAgents.map((agent) => (
@@ -140,6 +142,7 @@ function AgentsContent() {
           <PaginationControls page={currentPage} pageSize={pageSize} totalItems={agents.length} onPageChange={(nextPage) => setCatalog((current) => ({ ...current, page: String(nextPage) }))} onPageSizeChange={(nextSize) => setCatalog((current) => ({ ...current, page: "1", size: String(nextSize) }))} ariaLabel="Agents pagination" />
         </> : null}
       </> : null}
+      <AgentCreateDialog open={createOpen} onClose={() => setCreateOpen(false)} />
       </div>
   );
 }

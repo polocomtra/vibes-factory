@@ -12,6 +12,7 @@ import {
   GitBranch,
   Globe2,
   LoaderCircle,
+  FlaskConical,
   Network,
   Play,
   Save,
@@ -33,6 +34,7 @@ import { ModelConnectionPicker } from "../../../components/model-connection-pick
 import { PrimarySelect } from "../../../components/primary-select";
 import { PrimaryTextArea, PrimaryTextInput } from "../../../components/primary-text-field";
 import { apiFetch, readApiError } from "../../../lib/api";
+import { testSavedModelConnection } from "../../../lib/model-connections";
 import {
   fetchAgent,
   fetchAgents,
@@ -190,13 +192,15 @@ export default function AgentDetailPage() {
   const [catalogRefreshing, setCatalogRefreshing] = useState(false);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [knowledgeBindings, setKnowledgeBindings] = useState<KnowledgeBinding[]>([]);
+  const [knowledgeOverrides, setKnowledgeOverrides] = useState<Record<string, boolean>>({});
   const [memoryStores, setMemoryStores] = useState<MemoryStore[]>([]);
   const [draftGuardrails, setDraftGuardrails] = useState<DraftGuardrails | null>(null);
+  const [guardrailOverrides, setGuardrailOverrides] = useState<Record<string, boolean>>({});
   const [guardrailPolicies, setGuardrailPolicies] = useState<GuardrailPolicy[]>([]);
   const [guardrailVersions, setGuardrailVersions] = useState<Record<string, GuardrailVersion[]>>({});
   const [toolFilter, setToolFilter] = useState<ToolFilter>("ALL");
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"save" | "publish" | "metadata" | null>(
+  const [busy, setBusy] = useState<"save" | "publish" | "metadata" | "validate" | "model-test" | null>(
     null,
   );
   const [dirty, setDirty] = useState(false);
@@ -208,6 +212,9 @@ export default function AgentDetailPage() {
   const [description, setDescription] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bindingWrite, setBindingWrite] = useState<{ label: string; state: "saving" | "saved" | "failed"; error?: string } | null>(null);
+  const [unpublishedBindingWrite, setUnpublishedBindingWrite] = useState(false);
+  const [modelTest, setModelTest] = useState<{ label: string; testedAt: string; status: "SUCCESS" | "FAILED" } | null>(null);
 
   useEffect(() => {
     const readTab = () => {
@@ -290,13 +297,16 @@ export default function AgentDetailPage() {
       );
       setCatalogTools(catalogToolData);
       setKnowledgeBindings(draftKnowledgeData.data);
+      setKnowledgeOverrides({});
       setMemoryStores(memoryStoreData.data);
       setKnowledgeBases(knowledgeData.data);
       setDraftGuardrails(guardrailData);
+      setGuardrailOverrides({});
       setGuardrailPolicies(policyData);
       setGuardrailVersions(Object.fromEntries(versionEntries));
       setSelectedVersion(null);
       setDirty(false);
+      setUnpublishedBindingWrite(false);
     } catch (reason: unknown) {
       setError(
         reason instanceof Error ? reason.message : "Unable to load agent.",
@@ -342,6 +352,8 @@ export default function AgentDetailPage() {
     }
     setError(null);
     setBindingBusy(true);
+    const bindingLabel = `Add child agent “${childAlias.trim()}”`;
+    setBindingWrite({ label: bindingLabel, state: "saving" });
     try {
       const binding = await addChildAgentBinding(agentId, {
         child_agent_id: childAgentId,
@@ -355,8 +367,12 @@ export default function AgentDetailPage() {
       setChildAlias("");
       setChildDescription("");
       setMessage("Child-agent binding added. Publish a new version to pin it.");
+      setUnpublishedBindingWrite(true);
+      setBindingWrite({ label: bindingLabel, state: "saved" });
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : "Unable to add child-agent binding.");
+      const detail = reason instanceof Error ? reason.message : "Unable to add child-agent binding.";
+      setBindingWrite({ label: bindingLabel, state: "failed", error: detail });
+      setError(`${bindingLabel} failed: ${detail}`);
     } finally {
       setBindingBusy(false);
     }
@@ -365,12 +381,19 @@ export default function AgentDetailPage() {
   async function detachChildAgent(childId: string) {
     setError(null);
     setBindingBusy(true);
+    const child = workspaceAgents.find((item) => item.id === childId);
+    const bindingLabel = `Remove child agent “${child?.name ?? childId}”`;
+    setBindingWrite({ label: bindingLabel, state: "saving" });
     try {
       await deleteChildAgentBinding(agentId, childId);
       setChildBindings((current) => current.filter((binding) => binding.child_agent_id !== childId));
       setMessage("Child-agent binding removed from the draft.");
+      setUnpublishedBindingWrite(true);
+      setBindingWrite({ label: bindingLabel, state: "saved" });
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : "Unable to remove child-agent binding.");
+      const detail = reason instanceof Error ? reason.message : "Unable to remove child-agent binding.";
+      setBindingWrite({ label: bindingLabel, state: "failed", error: detail });
+      setError(`${bindingLabel} failed: ${detail}`);
     } finally {
       setBindingBusy(false);
     }
@@ -378,24 +401,41 @@ export default function AgentDetailPage() {
 
   async function toggleGuardrails(enabled: boolean) {
     setError(null);
+    if (draftGuardrails) setDraftGuardrails({ ...draftGuardrails, enabled });
+    const label = `${enabled ? "Enable" : "Disable"} guardrails`;
+    setBindingWrite({ label, state: "saving" });
     try {
       setDraftGuardrails(await setDraftGuardrailsEnabled(agentId, enabled));
       setMessage(enabled ? "Guardrails enabled for future versions." : "Guardrails disabled for future versions.");
+      setUnpublishedBindingWrite(true);
+      setBindingWrite({ label, state: "saved" });
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : "Unable to update guardrails.");
+      const detail = reason instanceof Error ? reason.message : "Unable to update guardrails.";
+      setBindingWrite({ label, state: "failed", error: detail });
+      setError(`${label} failed: ${detail}`);
     }
   }
 
   async function toggleGuardrailBinding(version: GuardrailVersion, hook: GuardrailHook, shouldAttach: boolean) {
     if (!draftGuardrails) return;
     setError(null);
+    const overrideKey = `${version.id}:${hook}`;
+    setGuardrailOverrides((current) => ({ ...current, [overrideKey]: shouldAttach }));
+    const policy = guardrailPolicies.find((item) => (guardrailVersions[item.id] ?? []).some((candidate) => candidate.id === version.id));
+    const label = `${shouldAttach ? "Attach" : "Detach"} guardrail “${policy?.name ?? "policy"}” at ${hook.replaceAll("_", " ")}`;
+    setBindingWrite({ label, state: "saving" });
     try {
       if (shouldAttach) await attachDraftGuardrail(agentId, version.id, hook);
       else await detachDraftGuardrail(agentId, version.id, hook);
       setDraftGuardrails(await fetchDraftGuardrails(agentId));
+      setGuardrailOverrides((current) => { const next = { ...current }; delete next[overrideKey]; return next; });
       setMessage(shouldAttach ? "Guardrail attached to the draft." : "Guardrail detached from the draft.");
+      setUnpublishedBindingWrite(true);
+      setBindingWrite({ label, state: "saved" });
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : "Unable to update guardrail binding.");
+      const detail = reason instanceof Error ? reason.message : "Unable to update guardrail binding.";
+      setBindingWrite({ label, state: "failed", error: detail });
+      setError(`${label} failed: ${detail}`);
     }
   }
 
@@ -461,27 +501,36 @@ export default function AgentDetailPage() {
             item.enabled && !pendingToolVersionIds.has(item.tool_version_id),
         )
         .map((item) => item.tool_version_id);
-      const bindingResponses = await Promise.all([
-        ...additions.map((toolVersionId) =>
-          apiFetch(`/v1/agents/${agentId}/draft/tools`, {
-            method: "POST",
-            body: JSON.stringify({ tool_version_id: toolVersionId }),
-          }),
-        ),
-        ...removals.map((toolVersionId) =>
-          apiFetch(`/v1/agents/${agentId}/draft/tools/${toolVersionId}`, {
-            method: "DELETE",
-          }),
-        ),
-      ]);
-      const failedBinding = bindingResponses.find(
-        (bindingResponse) => !bindingResponse.ok,
-      );
-      if (failedBinding) throw new Error(await readApiError(failedBinding));
-      setDraft((await response.json()) as AgentDraft);
+      const bindingOperations = [
+        ...additions.map((toolVersionId) => ({ action: "add" as const, toolVersionId, label: `Add tool binding ${toolVersionId}`, request: () => apiFetch(`/v1/agents/${agentId}/draft/tools`, { method: "POST", body: JSON.stringify({ tool_version_id: toolVersionId }) }) })),
+        ...removals.map((toolVersionId) => ({ action: "remove" as const, toolVersionId, label: `Remove tool binding ${toolVersionId}`, request: () => apiFetch(`/v1/agents/${agentId}/draft/tools/${toolVersionId}`, { method: "DELETE" }) })),
+      ];
+      const savedDraft = await response.json() as AgentDraft;
+      const bindingResults = await Promise.all(bindingOperations.map(async (operation) => {
+        try {
+          const bindingResponse = await operation.request();
+          if (!bindingResponse.ok) return { ...operation, failure: `${operation.label}: ${await readApiError(bindingResponse)}` };
+          return { ...operation, created: operation.action === "add" ? await bindingResponse.json() as DraftTool : undefined, failure: null };
+        } catch (reason: unknown) {
+          return { ...operation, failure: `${operation.label}: ${reason instanceof Error ? reason.message : "request failed"}` };
+        }
+      }));
+      setDraft(savedDraft);
+      setDirty(false);
+      setDraftTools((current) => {
+        const succeeded = bindingResults.filter((result) => result.failure === null);
+        const removed = new Set(succeeded.filter((result) => result.action === "remove").map((result) => result.toolVersionId));
+        const added = succeeded.flatMap((result) => result.action === "add" && result.created ? [result.created] : []);
+        return [...current.filter((tool) => !removed.has(tool.tool_version_id)), ...added];
+      });
+      const failedOperations = bindingResults.flatMap((result) => result.failure ? [result.failure] : []);
+      if (failedOperations.length) {
+        setError(`Draft settings saved, but ${failedOperations.join("; ")}`);
+        return;
+      }
       setMessage(
-        additions.length + removals.length > 0
-          ? "Draft and tool bindings saved."
+        bindingOperations.length > 0
+          ? "Draft and tool bindings saved to draft."
           : "Draft saved.",
       );
       await load();
@@ -529,7 +578,50 @@ export default function AgentDetailPage() {
     setMessage("Version published.");
     setBusy(null);
     await load();
-    setTab("versions");
+    selectTab("versions");
+  }
+
+  async function validateBeforePublish() {
+    setBusy("validate");
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await apiFetch(`/v1/agents/${agentId}/draft:validate`, { method: "POST" });
+      if (!response.ok) throw new Error(await readApiError(response));
+      const result = await response.json() as { valid: boolean; errors: Array<{ field: string; message: string }> };
+      if (!result.valid) {
+        setError(`Draft validation failed: ${result.errors.map((item) => `${item.field}: ${item.message}`).join(" · ")}`);
+        return;
+      }
+      setPublishOpen(true);
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : "Unable to validate this draft.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function testCurrentModel() {
+    const connectionId = draft.model.connection_id;
+    if (!connectionId) {
+      setError("Choose a saved model connection in Model connections to run a model test.");
+      return;
+    }
+    setBusy("model-test");
+    setError(null);
+    setModelTest(null);
+    try {
+      const result = await testSavedModelConnection(connectionId, {
+        model_name: draft.model.name,
+        ...(draft.model.provider === "azure_openai" && draft.model.deployment_name ? { deployment_name: draft.model.deployment_name } : {}),
+      });
+      const testedAt = new Date().toLocaleString();
+      setModelTest({ label: result.status === "SUCCESS" ? `Test passed · ${result.latency_ms ?? 0} ms` : `Test failed · ${result.error?.message ?? "Provider did not complete the probe."}`, testedAt, status: result.status });
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : "Model test failed.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function selectVersion(version: AgentVersionSummary) {
@@ -557,6 +649,9 @@ export default function AgentDetailPage() {
 
   async function toggleKnowledge(base: KnowledgeBase, enabled: boolean) {
     setError(null);
+    setKnowledgeOverrides((current) => ({ ...current, [base.id]: enabled }));
+    const label = `${enabled ? "Attach" : "Detach"} knowledge base “${base.name}”`;
+    setBindingWrite({ label, state: "saving" });
     try {
       if (enabled) {
         const binding = await attachDraftKnowledge(agentId, base.id);
@@ -565,8 +660,14 @@ export default function AgentDetailPage() {
         await detachDraftKnowledge(agentId, base.id);
         setKnowledgeBindings((current) => current.filter((item) => item.knowledge_base_id !== base.id));
       }
+      setKnowledgeOverrides((current) => { const next = { ...current }; delete next[base.id]; return next; });
+      setBindingWrite({ label, state: "saved" });
+      setMessage(`${label} · Saved to draft.`);
+      setUnpublishedBindingWrite(true);
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : "Unable to update knowledge binding.");
+      const detail = reason instanceof Error ? reason.message : "Unable to update knowledge binding.";
+      setBindingWrite({ label, state: "failed", error: detail });
+      setError(`${label} failed: ${detail}`);
     }
   }
 
@@ -647,6 +748,10 @@ export default function AgentDetailPage() {
         !draftTools.some((item) => item.tool_version_id === version.id),
       );
     });
+  const hasUnresolvedBindingWrite = bindingWrite?.state === "saving" || bindingWrite?.state === "failed";
+  const savedDraftIsUnpublished = unpublishedBindingWrite || Boolean(draft.updated_at && (!versions[0] || new Date(draft.updated_at) > new Date(versions[0].created_at)));
+  const hasLocalDraftChanges = dirty || toolBindingsDirty;
+  const identityDetailsDirty = Boolean(agent && (name.trim() !== agent.name || description !== (agent.description ?? "")));
 
   const visibleCatalogTools = catalogTools.filter((tool) => {
     if (toolFilter === "ALL") return true;
@@ -728,6 +833,10 @@ export default function AgentDetailPage() {
           </div>
         </div>
         <div className="header-controls agent-command-bar">
+          {identityDetailsDirty ? <span className="status-badge warning" role="status"><span />Unsaved details</span> : null}
+          <span className={`status-badge ${hasLocalDraftChanges ? "warning" : savedDraftIsUnpublished ? "info" : "success"}`} role="status">
+            <span />{hasLocalDraftChanges ? "Unsaved edits" : savedDraftIsUnpublished ? "Saved draft · unpublished" : "Draft matches latest version"}
+          </span>
           <span
             className={`status-badge ${agent.status === "ACTIVE" ? "success" : "muted"}`}
           >
@@ -753,7 +862,7 @@ export default function AgentDetailPage() {
             className="button secondary-button command-button"
             type="button"
             onClick={() => void saveDraft()}
-            disabled={!dirty || busy !== null}
+            disabled={!hasLocalDraftChanges || busy !== null}
             aria-label="Save agent draft"
           >
             {busy === "save" ? (
@@ -766,11 +875,11 @@ export default function AgentDetailPage() {
           <button
             className="button primary-button command-button"
             type="button"
-            onClick={() => setPublishOpen(true)}
-            disabled={busy !== null || dirty || agent.status === "ARCHIVED"}
-            title={dirty ? "Save the draft before publishing." : undefined}
+            onClick={() => void validateBeforePublish()}
+            disabled={busy !== null || hasLocalDraftChanges || hasUnresolvedBindingWrite || agent.status === "ARCHIVED"}
+            title={hasLocalDraftChanges ? "Save the draft before publishing." : hasUnresolvedBindingWrite ? "Resolve pending binding writes before publishing." : undefined}
           >
-            <GitBranch size={15} aria-hidden="true" />
+            {busy === "validate" ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <GitBranch size={15} aria-hidden="true" />}
             Publish agent
           </button>
         </div>
@@ -802,6 +911,10 @@ export default function AgentDetailPage() {
           {message}
         </div>
       ) : null}
+      {bindingWrite ? <div className={bindingWrite.state === "failed" ? "form-error agent-alert agent-detail-alert" : "form-success agent-alert agent-detail-alert"} role={bindingWrite.state === "failed" ? "alert" : "status"}>
+        {bindingWrite.state === "saving" ? <LoaderCircle className="spin" size={14} aria-hidden="true" /> : bindingWrite.state === "saved" ? <Check size={14} aria-hidden="true" /> : null}
+        <span>{bindingWrite.label}: {bindingWrite.state === "saving" ? "Saving…" : bindingWrite.state === "saved" ? "Saved to draft." : `Failed: ${bindingWrite.error}`}</span>
+      </div> : null}
       {tab === "agents" ? (
         <section className="panel agent-tools-panel agent-supervisor-panel">
           <div className="agent-supervisor-header">
@@ -986,7 +1099,7 @@ export default function AgentDetailPage() {
                     <strong>{policy.name} · v{version.version_number}</strong>
                     <small>{policy.description || "Versioned workspace policy"}</small>
                   </span>
-                  <div className="guardrail-hook-actions">{(["INPUT", "MODEL_OUTPUT", "TOOL_INPUT", "TOOL_OUTPUT"] as GuardrailHook[]).map((hook) => { const binding = draftGuardrails?.bindings.find((item) => item.guardrail_version_id === version.id && item.hook === hook); return <label key={hook} className={`guardrail-hook-toggle ${binding ? "active" : ""}`}><input type="checkbox" checked={Boolean(binding)} onChange={(event) => void toggleGuardrailBinding(version, hook, event.target.checked)} aria-label={`${binding ? "Detach" : "Attach"} ${policy.name} ${hook}`} /><span>{hook.replace("_", " ")}</span></label>; })}</div>
+                  <div className="guardrail-hook-actions">{(["INPUT", "MODEL_OUTPUT", "TOOL_INPUT", "TOOL_OUTPUT"] as GuardrailHook[]).map((hook) => { const binding = draftGuardrails?.bindings.find((item) => item.guardrail_version_id === version.id && item.hook === hook); const enabled = guardrailOverrides[`${version.id}:${hook}`] ?? Boolean(binding); return <label key={hook} className={`guardrail-hook-toggle ${enabled ? "active" : ""}`}><input type="checkbox" checked={enabled} onChange={(event) => void toggleGuardrailBinding(version, hook, event.target.checked)} aria-label={`${enabled ? "Detach" : "Attach"} ${policy.name} ${hook}`} /><span>{hook.replace("_", " ")}</span></label>; })}</div>
                 </article>
               ))) }
             </div>
@@ -997,7 +1110,7 @@ export default function AgentDetailPage() {
           <div className="panel-heading"><div><span className="panel-kicker">Grounded context</span><h2>Knowledge bases for this draft</h2></div><BookOpen size={18} aria-hidden="true" /></div>
           <p className="panel-copy agent-tools-copy">Bindings are snapshotted when you publish. Choose top-k sources per base; advanced filters remain optional.</p>
           <div className="agent-tool-list">
-            {knowledgeBases.length === 0 ? <div className="agent-tools-filter-empty">No knowledge bases available. Create one from Knowledge.</div> : knowledgeBases.map((base) => { const enabled = knowledgeBindings.some((binding) => binding.knowledge_base_id === base.id); return <label className="agent-tool-row agent-tool-switch-row" key={base.id}><span className="tool-card-icon"><BookOpen size={16} aria-hidden="true" /></span><span className="agent-tool-copy"><strong>{base.name}</strong><small>{base.ready_document_count} ready documents · {base.embedding_model}</small></span><span className={`status-badge ${base.status === "ACTIVE" ? "success" : "muted"}`}><span />{base.status}</span><span className="tool-switch-status"><span>{enabled ? "Attached" : "Detached"}</span><span className="tool-switch"><input type="checkbox" checked={enabled} disabled={base.status !== "ACTIVE"} onChange={(event) => void toggleKnowledge(base, event.target.checked)} aria-label={`${enabled ? "Detach" : "Attach"} ${base.name}`} /><span className="tool-switch-track" aria-hidden="true"><span /></span></span></span></label>; })}
+            {knowledgeBases.length === 0 ? <div className="agent-tools-filter-empty">No knowledge bases available. Create one from Knowledge.</div> : knowledgeBases.map((base) => { const enabled = knowledgeOverrides[base.id] ?? knowledgeBindings.some((binding) => binding.knowledge_base_id === base.id); return <label className="agent-tool-row agent-tool-switch-row" key={base.id}><span className="tool-card-icon"><BookOpen size={16} aria-hidden="true" /></span><span className="agent-tool-copy"><strong>{base.name}</strong><small>{base.ready_document_count} ready documents · {base.embedding_model}</small></span><span className={`status-badge ${base.status === "ACTIVE" ? "success" : "muted"}`}><span />{base.status}</span><span className="tool-switch-status"><span>{enabled ? "Attached" : "Detached"}</span><span className="tool-switch"><input type="checkbox" checked={enabled} disabled={base.status !== "ACTIVE"} onChange={(event) => void toggleKnowledge(base, event.target.checked)} aria-label={`${enabled ? "Detach" : "Attach"} ${base.name}`} /><span className="tool-switch-track" aria-hidden="true"><span /></span></span></span></label>; })}
           </div>
         </section>
       ) : tab === "tools" ? (
@@ -1028,26 +1141,13 @@ export default function AgentDetailPage() {
                   (toolBindingsDirty ? "unsaved" : "saved")
                 }
               >
-                {toolBindingsDirty ? "Unsaved changes" : "Synced"}
+                {toolBindingsDirty ? "Unsaved changes" : "Saved to draft"}
               </span>
-              <button
-                className="button primary-button"
-                type="button"
-                onClick={() => void saveDraft()}
-                disabled={!toolBindingsDirty || busy !== null}
-              >
-                {busy === "save" ? (
-                  <LoaderCircle className="spin" size={14} aria-hidden="true" />
-                ) : (
-                  <Save size={14} aria-hidden="true" />
-                )}
-                Save tool changes
-              </button>
             </div>
           </div>
           <p className="panel-copy agent-tools-copy">
-            Toggle capabilities locally, then save the complete set in one
-            batch. Enabled tools become runtime-available only after publishing
+            Tool selections are staged here and saved with the global Save draft
+            action. Enabled tools become runtime-available only after publishing
             a new agent version.
           </p>
           <div
@@ -1162,7 +1262,7 @@ export default function AgentDetailPage() {
                 className="button secondary-button"
                 type="button"
                 onClick={() => void saveMetadata()}
-                disabled={busy !== null}
+                disabled={busy !== null || !identityDetailsDirty}
               >
                 {busy === "metadata" ? (
                   <LoaderCircle className="spin" size={14} aria-hidden="true" />
@@ -1180,7 +1280,9 @@ export default function AgentDetailPage() {
                 <h2>Instructions</h2>
               </div>
             </div>
-            <textarea
+            <label htmlFor="agent-instructions-editor">System instructions</label>
+            <PrimaryTextArea
+              id="agent-instructions-editor"
               className="instructions-editor"
               value={draft.instructions}
               onChange={(event) =>
@@ -1254,6 +1356,15 @@ export default function AgentDetailPage() {
                 />
               </label>
             </div>
+            <div className="agent-model-test-row">
+              <div><strong>One-time model test</strong><small>Tests the selected saved connection. A successful probe does not guarantee continuing availability.</small></div>
+              <button className="button secondary-button" type="button" onClick={() => void testCurrentModel()} disabled={busy !== null || !draft.model.connection_id || !draft.model.name.trim()}>
+                {busy === "model-test" ? <LoaderCircle className="spin" size={14} aria-hidden="true" /> : <FlaskConical size={14} aria-hidden="true" />}
+                Test model
+              </button>
+            </div>
+            {modelTest ? <p className={`model-test-result ${modelTest.status === "SUCCESS" ? "success" : "failed"}`} role={modelTest.status === "FAILED" ? "alert" : "status"}>{modelTest.label} · {modelTest.testedAt}</p> : null}
+            {!draft.model.connection_id ? <p className="field-helper">Select a workspace model connection to run a test. The system default uses platform credentials and cannot be probed from this workspace.</p> : null}
           </section>
           <section className="panel agent-form-panel runtime-panel" hidden={tab !== "model"}>
             <button
@@ -1554,10 +1665,17 @@ export default function AgentDetailPage() {
                 </b>
               </span>
               <span>
-                <strong>Guardrails</strong>
-                <b>{draftGuardrails?.enabled ? "Protected" : "Disabled"}</b>
+                <strong>Model</strong>
+                <b>{draft.model.provider} · {draft.model.name}</b>
               </span>
+              <span><strong>Execution</strong><b>{draft.runtime_config.execution_strategy === "PLAN_AND_EXECUTE" ? "Plan & Execute" : "Reactive"}</b></span>
+              <span><strong>Tools</strong><b>{pendingToolVersionIds.size} selected</b></span>
+              <span><strong>Knowledge</strong><b>{knowledgeBindings.length} bases</b></span>
+              <span><strong>Memory</strong><b>{draft.memory_config.enabled ? "Enabled" : "Disabled"}</b></span>
+              <span><strong>Guardrails</strong><b>{draftGuardrails?.enabled ? `${draftGuardrails.bindings.length} bindings · enabled` : "Disabled"}</b></span>
+              <span><strong>Child agents</strong><b>{childBindings.length} bindings</b></span>
             </div>
+            <p className="field-helper publish-immutable-note">Publishing creates an immutable snapshot. Existing published versions and deployment pins remain unchanged.</p>
             {!draftGuardrails?.enabled ? (
               <div className="form-warning memory-publish-warning" role="status">
                 This version will publish without Phase 11 guardrails. Core platform security remains active.
