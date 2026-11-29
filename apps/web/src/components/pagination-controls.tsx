@@ -11,6 +11,7 @@ type PaginationControlsProps = {
     hasPreviousPage?: boolean;
     disabled?: boolean;
     resetPageOnSizeChange?: boolean;
+    suppressSinglePage?: boolean;
     onPageChange: (page: number) => void;
     onPageSizeChange: (pageSize: number) => void;
     ariaLabel: string;
@@ -24,11 +25,17 @@ export function PaginationControls({
     hasPreviousPage,
     disabled = false,
     resetPageOnSizeChange = true,
+    suppressSinglePage = true,
     onPageChange,
     onPageSizeChange,
     ariaLabel,
 }: PaginationControlsProps) {
     if (totalItems === 0) return null;
+
+    const isConfirmedSinglePage = totalItems !== undefined
+        ? totalItems <= pageSize
+        : hasPreviousPage === false && hasNextPage === false;
+    if (suppressSinglePage && isConfirmedSinglePage) return null;
 
     const totalPages = totalItems
         ? Math.max(1, Math.ceil(totalItems / pageSize))

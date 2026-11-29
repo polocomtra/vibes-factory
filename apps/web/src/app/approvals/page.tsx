@@ -12,13 +12,13 @@ import {
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { AppShell } from "../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
+import { PageHeader } from "../../components/primary-ui";
 import {
   FeedbackToast,
   type FeedbackToastState,
 } from "../../components/feedback-toast";
-import { apiFetch, readApiError } from "../../lib/api";
 import { fetchRun } from "../../lib/runtime";
 import {
   fetchApprovals,
@@ -26,7 +26,6 @@ import {
   type Approval,
 } from "../../lib/approvals";
 
-type Workspace = { id: string; name: string; role: "OWNER" | "MEMBER" };
 type ApprovalDecision = "approve" | "reject";
 
 const statuses: Approval["status"][] = [
@@ -154,7 +153,8 @@ function ApprovalsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const requestedId = searchParams.get("request");
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const workspace = useSelectedWorkspace();
+  const workspaceStatus = useWorkspaceLoadStatus();
   const [items, setItems] = useState<Approval[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [filter, setFilter] = useState<Approval["status"]>("PENDING");
@@ -168,39 +168,7 @@ function ApprovalsContent() {
   const [toast, setToast] = useState<FeedbackToastState | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-
-    void apiFetch("/v1/workspaces")
-      .then(async (response) => {
-        if (!response.ok) throw new Error(await readApiError(response));
-        const body = (await response.json()) as { data: Workspace[] };
-        const saved = window.localStorage.getItem("vf-workspace-id");
-        const nextWorkspace =
-          body.data.find((item) => item.id === saved) ?? body.data[0] ?? null;
-
-        if (!cancelled) {
-          setWorkspace(nextWorkspace);
-          if (!nextWorkspace) setError("No workspace is available for this account.");
-        }
-      })
-      .catch((reason: unknown) => {
-        if (!cancelled) {
-          setError(
-            reason instanceof Error ? reason.message : "Unable to load workspaces.",
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!workspace) return;
+    if (!workspace) { if (workspaceStatus !== "loading") setLoading(false); return; }
     const workspaceId = workspace.id;
     let cancelled = false;
 
@@ -240,7 +208,7 @@ function ApprovalsContent() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [workspace, filter, kindFilter, requestedId]);
+  }, [workspace, workspaceStatus, filter, kindFilter, requestedId]);
 
   const pendingLabel = useMemo(
     () => `${pendingCount} pending approval${pendingCount === 1 ? "" : "s"}`,
@@ -318,19 +286,10 @@ function ApprovalsContent() {
   return (
     <AppShell>
       <div className="pagination-page approvals-page">
-        <header className="page-header approvals-page-header">
-          <div>
-            <p className="eyebrow">VibesFactory / Platform</p>
-            <h1>Approvals</h1>
-            <p className="page-description">
-              Review approval-sensitive actions before they run.
-            </p>
-          </div>
-          <span className="status-badge warning approvals-pending-count">
+        <PageHeader className="approvals-page-header" title="Approvals" description="Review approval-sensitive actions before they run." actions={<span className="status-badge warning approvals-pending-count">
             <ShieldAlert size={14} aria-hidden="true" />
             {pendingCount} pending
-          </span>
-        </header>
+          </span>} />
 
         <section className="panel approval-filters" aria-label="Approval filters">
           <div className="approval-filter-group" role="group" aria-label="Filter by status">

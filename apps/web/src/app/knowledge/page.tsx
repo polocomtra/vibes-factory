@@ -11,21 +11,20 @@ import {
     X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { AppShell } from "../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
+import { PageHeader } from "../../components/primary-ui";
+import { useCatalogUrlState } from "../../lib/use-catalog-url-state";
 import { Dialog } from "../../components/dialog";
 import { PaginationControls } from "../../components/pagination-controls";
-import { apiFetch, readApiError } from "../../lib/api";
 import {
     archiveKnowledgeBase,
     createKnowledgeBase,
     listKnowledgeBases,
     type KnowledgeBase,
 } from "../../lib/knowledge";
-
-type Workspace = { id: string; name: string; role: "OWNER" | "MEMBER" };
-type WorkspaceResponse = { data?: Workspace[] };
 
 function KnowledgeStatus({ status }: { status: KnowledgeBase["status"] }) {
     return (
@@ -44,16 +43,22 @@ export default function KnowledgePage() {
     const closeButtonRef = useRef<HTMLButtonElement>(null);
     const dialogRef = useRef<HTMLElement>(null);
     const creatingRef = useRef(false);
-    const [workspace, setWorkspace] = useState<Workspace | null>(null);
+    const workspace = useSelectedWorkspace();
+    const workspaceStatus = useWorkspaceLoadStatus();
     const [items, setItems] = useState<KnowledgeBase[]>([]);
-    const [currentPage, setCurrentPage] = useState(1);
-    const [pageSize, setPageSize] = useState(12);
+    const [catalog, setCatalog, catalogReady] = useCatalogUrlState({
+        page: "1",
+        size: "12",
+        cursor: "",
+    });
+    const currentPage = Math.max(1, Number.parseInt(catalog.page, 10) || 1);
+    const pageSize = Math.max(1, Number.parseInt(catalog.size, 10) || 12);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [cursorHistory, setCursorHistory] = useState<Array<string | undefined>>([
         undefined,
     ]);
     const [loading, setLoading] = useState(true);
-    const [workspaceLoading, setWorkspaceLoading] = useState(true);
+    const workspaceLoading = workspaceStatus === "loading";
     const [error, setError] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
     const [creating, setCreating] = useState(false);
@@ -63,96 +68,52 @@ export default function KnowledgePage() {
 
     useEffect(() => {
         let cancelled = false;
-
-        async function load() {
-            try {
-                const response = await apiFetch("/v1/workspaces");
-                if (!response.ok) throw new Error(await readApiError(response));
-
-                const body = (await response.json()) as WorkspaceResponse;
-                const workspaces = body.data ?? [];
-                const savedId = window.localStorage.getItem("vf-workspace-id");
-                const selected =
-                    workspaces.find((item) => item.id === savedId) ??
-                    workspaces[0] ??
-                    null;
-
-                if (cancelled) return;
-                setWorkspace(selected);
-                if (!selected) {
-                    setError("No workspace is available for this account.");
-                    return;
-                }
-
-                const page = await listKnowledgeBases(
-                    selected.id,
-                    undefined,
-                    "ACTIVE",
-                    12,
-                );
-                if (!cancelled) {
-                    setItems(page.data);
-                    setNextCursor(page.pagination.next_cursor);
-                    setCurrentPage(1);
-                    setCursorHistory([undefined]);
-                }
-            } catch (reason: unknown) {
-                if (!cancelled) {
-                    setError(
-                        reason instanceof Error
-                            ? reason.message
-                            : "Unable to load knowledge bases.",
-                    );
-                }
-            } finally {
-                if (!cancelled) {
-                    setLoading(false);
-                    setWorkspaceLoading(false);
-                }
-            }
+        if (!catalogReady) return;
+        if (!workspace) {
+            if (workspaceStatus !== "loading") setLoading(false);
+            return () => { cancelled = true; };
         }
+        setLoading(true);
+        setError(null);
+        const cursor = catalog.cursor || undefined;
+        if (currentPage > 1 && !cursor) {
+            setLoading(false);
+            setCatalog((current) => ({ ...current, page: "1" }));
+            return;
+        }
+        void listKnowledgeBases(workspace.id, cursor, "ACTIVE", pageSize)
+            .then((page) => {
+                if (cancelled) return;
+                setItems(page.data);
+                setNextCursor(page.pagination.next_cursor);
+                setCursorHistory((current) => {
+                    const next = current.slice(0, currentPage);
+                    next[currentPage - 1] = cursor;
+                    return next;
+                });
+            })
+            .catch((reason: unknown) => {
+                if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load knowledge bases.");
+            })
+            .finally(() => { if (!cancelled) setLoading(false); });
+        return () => { cancelled = true; };
+    }, [workspace, workspaceStatus, catalogReady, catalog.cursor, currentPage, pageSize, setCatalog]);
 
-        void load();
-        return () => {
-            cancelled = true;
-        };
-    }, []);
-
-    async function loadPage(
+    function loadPage(
         cursor: string | undefined,
         targetPage: number,
         size = pageSize,
     ) {
         if (!workspace) return;
-        setLoading(true);
-        setError(null);
-        try {
-            const page = await listKnowledgeBases(
-                workspace.id,
-                cursor,
-                "ACTIVE",
-                size,
-            );
-            setItems(page.data);
-            setNextCursor(page.pagination.next_cursor);
-            setCurrentPage(targetPage);
-            setCursorHistory((current) => {
-                const next = current.slice(0, targetPage);
-                next[targetPage - 1] = cursor;
-                return next;
-            });
-        } catch (reason: unknown) {
-            setError(
-                reason instanceof Error
-                    ? reason.message
-                    : "Unable to load knowledge bases.",
-            );
-        } finally {
-            setLoading(false);
-        }
+        setCatalog((current) => ({
+            ...current,
+            page: String(targetPage),
+            size: String(size),
+            cursor: cursor ?? "",
+        }));
     }
 
-    async function changePage(targetPage: number) {
+    function changePage(targetPage: number) {
         if (!workspace || targetPage < 1 || targetPage === currentPage) {
             return;
         }
@@ -161,13 +122,12 @@ export default function KnowledgePage() {
                 ? nextCursor ?? undefined
                 : cursorHistory[targetPage - 1];
         if (targetPage > currentPage && !nextCursor) return;
-        await loadPage(cursor, targetPage);
+        loadPage(cursor, targetPage);
     }
 
-    async function changePageSize(size: number) {
-        setPageSize(size);
+    function changePageSize(size: number) {
         setCursorHistory([undefined]);
-        await loadPage(undefined, 1, size);
+        loadPage(undefined, 1, size);
     }
 
     useEffect(() => {
@@ -271,16 +231,7 @@ export default function KnowledgePage() {
     return (
         <AppShell>
             <div className="pagination-page knowledge-page">
-                <div className="page-header knowledge-page-header">
-                    <div>
-                        <p className="eyebrow">VibesFactory / Connect</p>
-                        <h1>Knowledge</h1>
-                        <p className="page-description">
-                            Durable sources that keep agent answers grounded and
-                            inspectable.
-                        </p>
-                    </div>
-                    <div className="knowledge-header-actions">
+                <PageHeader className="knowledge-page-header" title="Knowledge" description="Durable sources that keep agent answers grounded and inspectable." actions={<div className="knowledge-header-actions">
                         <button
                             ref={createTriggerRef}
                             className="button primary-button"
@@ -298,8 +249,7 @@ export default function KnowledgePage() {
                             <Plus size={16} aria-hidden="true" />
                             Create knowledge
                         </button>
-                    </div>
-                </div>
+                    </div>} />
 
                 {error && !createOpen ? (
                     <div className="form-error knowledge-feedback" role="alert">
@@ -343,12 +293,10 @@ export default function KnowledgePage() {
                     >
                         {items.map((item) => (
                             <article className="tool-agent-card" key={item.id}>
-                                <button
+                                <Link
                                     className="tool-agent-card-main"
-                                    type="button"
-                                    onClick={() =>
-                                        router.push(`/knowledge/${item.id}`)
-                                    }
+                                    href={`/knowledge/${item.id}`}
+                                    aria-label={`Open ${item.name}`}
                                 >
                                     <div className="tool-agent-card-top">
                                         <span className="tool-agent-icon">
@@ -374,22 +322,8 @@ export default function KnowledgePage() {
                                                 {item.document_count} ready
                                             </b>
                                         </span>
-                                        <span>
-                                            <small>Embedding</small>
-                                            <code>e5-small</code>
-                                        </span>
-                                        <span>
-                                            <small>Revision</small>
-                                            <code>
-                                                {item.embedding_revision.slice(
-                                                    0,
-                                                    8,
-                                                )}
-                                                …
-                                            </code>
-                                        </span>
                                     </div>
-                                </button>
+                                </Link>
                                 <footer>
                                     <span>
                                         <FileText
@@ -478,7 +412,7 @@ export default function KnowledgePage() {
                                     {error}
                                 </div>
                             ) : null}
-                            {!workspace && !workspaceLoading ? (
+                            {!workspace && workspaceStatus === "ready" ? (
                                 <div
                                     className="form-error knowledge-modal-error"
                                     role="alert"

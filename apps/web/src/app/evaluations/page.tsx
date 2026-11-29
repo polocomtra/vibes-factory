@@ -10,15 +10,14 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { AppShell } from "../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
+import { PageHeader } from "../../components/primary-ui";
 import { PrimaryTextArea, PrimaryTextInput } from "../../components/primary-text-field";
-import { apiFetch, readApiError } from "../../lib/api";
 import { createEvaluationDataset, fetchEvaluationDatasets, type EvaluationDataset } from "../../lib/evaluations";
-
-type Workspace = { id: string; name: string; role: "OWNER" | "MEMBER" };
 
 function dateLabel(value: string) {
   const date = new Date(value);
@@ -36,7 +35,8 @@ export default function EvaluationsPage() {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const creatingRef = useRef(false);
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const workspace = useSelectedWorkspace();
+  const workspaceStatus = useWorkspaceLoadStatus();
   const [datasets, setDatasets] = useState<EvaluationDataset[]>([]);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
@@ -55,20 +55,12 @@ export default function EvaluationsPage() {
       setLoading(true);
       setLoadError(null);
       try {
-        const response = await apiFetch("/v1/workspaces");
-        if (!response.ok) throw new Error(await readApiError(response));
-
-        const body = await response.json() as { data: Workspace[] };
-        const savedId = window.localStorage.getItem("vf-workspace-id");
-        const selected = body.data.find((item) => item.id === savedId) ?? body.data[0] ?? null;
-        if (cancelled) return;
-        setWorkspace(selected);
-        if (!selected) {
-          setDatasets([]);
+        if (!workspace) {
+          if (workspaceStatus !== "loading") setDatasets([]);
           return;
         }
-
-        const items = await fetchEvaluationDatasets(selected.id);
+        if (cancelled) return;
+        const items = await fetchEvaluationDatasets(workspace.id);
         if (!cancelled) setDatasets(items);
       } catch (reason: unknown) {
         if (!cancelled) {
@@ -89,7 +81,7 @@ export default function EvaluationsPage() {
 
     void load();
     return () => { cancelled = true; };
-  }, [reloadKey]);
+  }, [reloadKey, workspace, workspaceStatus]);
 
   useEffect(() => {
     if (!createOpen) return;
@@ -170,15 +162,7 @@ export default function EvaluationsPage() {
   return (
     <AppShell>
       <div className="page-content evaluation-page evaluation-catalog-page">
-        <div className="page-header evaluation-page-header">
-          <div>
-            <p className="eyebrow">VibesFactory / Evaluate</p>
-            <h1>Evaluations</h1>
-            <p className="page-description">
-              Build repeatable test suites and compare how your published agents perform.
-            </p>
-          </div>
-          <button
+        <PageHeader className="evaluation-page-header" title="Evaluations" description="Build repeatable test suites and compare how your published agents perform." actions={<button
             ref={createTriggerRef}
             className="button primary-button"
             type="button"
@@ -190,8 +174,7 @@ export default function EvaluationsPage() {
           >
             <Plus size={16} aria-hidden="true" />
             Create dataset
-          </button>
-        </div>
+          </button>} />
 
         {loadError ? (
           <div className="form-error evaluation-feedback" role="alert" aria-live="polite">
@@ -215,7 +198,7 @@ export default function EvaluationsPage() {
               <LoaderCircle className="spin" size={18} aria-hidden="true" />
               Loading datasets…
             </section>
-          ) : loadError ? null : !workspace ? (
+          ) : loadError ? null : !workspace && workspaceStatus === "ready" ? (
             <section className="panel agent-empty-state evaluation-empty-state">
               <FlaskConical size={26} aria-hidden="true" />
               <h2>Create a workspace first</h2>
@@ -231,11 +214,10 @@ export default function EvaluationsPage() {
             <div className="tools-card-grid evaluation-dataset-grid" aria-label="Evaluation datasets">
               {datasets.map((dataset) => (
                 <article className="tool-agent-card evaluation-dataset-card" key={dataset.id}>
-                  <button
+                  <Link
                     className="tool-agent-card-main"
-                    type="button"
+                    href={`/evaluations/${dataset.id}`}
                     aria-label={`Open ${dataset.name} evaluation dataset`}
-                    onClick={() => router.push(`/evaluations/${dataset.id}`)}
                   >
                     <div className="tool-agent-card-top evaluation-dataset-card-top">
                       <span className="tool-agent-icon evaluation-dataset-icon">
@@ -257,7 +239,7 @@ export default function EvaluationsPage() {
                         <b>{dateLabel(dataset.updated_at)}</b>
                       </span>
                     </div>
-                  </button>
+                  </Link>
                   <footer className="evaluation-dataset-footer">
                     <span><CalendarDays size={14} aria-hidden="true" />Repeatable quality checks</span>
                     <span className="evaluation-open-label">Open dataset <ArrowUpRight size={15} aria-hidden="true" /></span>

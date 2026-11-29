@@ -23,6 +23,7 @@ import {
 import {
     FormEvent,
     type KeyboardEvent,
+    useCallback,
     useEffect,
     useId,
     useMemo,
@@ -30,11 +31,13 @@ import {
     useState,
 } from "react";
 
-import { AppShell } from "../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
 import { DeleteAction } from "../../components/delete-action";
 import { PaginationControls } from "../../components/pagination-controls";
-import { apiFetch, readApiError } from "../../lib/api";
+import { PageHeader } from "../../components/primary-ui";
+import { apiFetch } from "../../lib/api";
+import { useCatalogUrlState } from "../../lib/use-catalog-url-state";
 import { fetchCredentials, type Credential } from "../../lib/credentials";
 import {
     attachToolToDraft,
@@ -50,7 +53,6 @@ import {
     type MCPTool,
 } from "../../lib/mcp";
 
-type Workspace = { id: string; name: string; role: "OWNER" | "MEMBER" };
 type Modal = "create" | "import" | null;
 type PanelAction = "test" | "discover" | null;
 
@@ -290,10 +292,12 @@ function ToolImportSwitch({
 }
 
 export default function MCPServersPage() {
-    const [workspace, setWorkspace] = useState<Workspace | null>(null);
+    const workspace = useSelectedWorkspace();
+    const workspaceStatus = useWorkspaceLoadStatus();
     const [servers, setServers] = useState<MCPServer[]>([]);
-    const [page, setPage] = useState(1);
-    const [pageSize, setPageSize] = useState(6);
+    const [catalog, setCatalog] = useCatalogUrlState({ page: "1", size: "6" });
+    const page = Math.max(1, Number.parseInt(catalog.page, 10) || 1);
+    const pageSize = Math.max(1, Number.parseInt(catalog.size, 10) || 6);
     const [credentials, setCredentials] = useState<Credential[]>([]);
     const [selectedServer, setSelectedServer] = useState<MCPServer | null>(
         null,
@@ -324,6 +328,7 @@ export default function MCPServersPage() {
     const [panelAction, setPanelAction] = useState<PanelAction>(null);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
+    const [loading, setLoading] = useState(true);
     const [formError, setFormError] = useState("");
     const [form, setForm] = useState({
         name: "",
@@ -347,18 +352,17 @@ export default function MCPServersPage() {
     );
     const [attachAgent, setAttachAgent] = useState("");
 
-    async function load() {
+    const load = useCallback(async () => {
         setError("");
+        setLoading(true);
         try {
-            const workspaceResponse = await apiFetch("/v1/workspaces");
-            if (!workspaceResponse.ok)
-                throw new Error(await readApiError(workspaceResponse));
-            const workspaces = (
-                (await workspaceResponse.json()) as { data: Workspace[] }
-            ).data;
-            const selected = workspaces[0] || null;
-            setWorkspace(selected);
-            if (!selected) return;
+            if (!workspace) {
+                setServers([]);
+                setCredentials([]);
+                setLoading(false);
+                return;
+            }
+            const selected = workspace;
             const [nextServers, nextCredentials] = await Promise.all([
                 fetchMCPServers(selected.id),
                 fetchCredentials(selected.id),
@@ -382,17 +386,24 @@ export default function MCPServersPage() {
                 );
             }
         } catch (loadError) {
+            setServers([]);
             setError(
                 loadError instanceof Error
                     ? loadError.message
                     : "Unable to load MCP servers.",
             );
+        } finally {
+            setLoading(false);
         }
-    }
+    }, [workspace]);
 
     useEffect(() => {
-        void load();
-    }, []);
+        if (workspaceStatus === "ready" && workspace) void load();
+        else if (workspaceStatus !== "loading") {
+            setLoading(false);
+            setServers([]);
+        }
+    }, [load, workspace, workspaceStatus]);
 
     useEffect(() => {
         setSelectedImportIds((current) => {
@@ -776,17 +787,7 @@ export default function MCPServersPage() {
     return (
         <AppShell>
             <div className="pagination-page mcp-page">
-                <header className="page-header mcp-page-header">
-                    <div>
-                        <span className="panel-kicker">CONNECT / MCP</span>
-                        <h1>MCP Servers</h1>
-                        <p>
-                            Connect trusted Model Context Protocol servers and
-                            promote their tools into immutable agent
-                            capabilities.
-                        </p>
-                    </div>
-                    <button
+                <PageHeader className="mcp-page-header" title="MCP Servers" description="Connect trusted Model Context Protocol servers and promote their tools into immutable agent capabilities." actions={<button
                         className="button primary-button"
                         type="button"
                         onClick={() => {
@@ -796,8 +797,7 @@ export default function MCPServersPage() {
                         }}
                     >
                         <Plus size={16} aria-hidden="true" /> Add MCP server
-                    </button>
-                </header>
+                    </button>} />
 
                 {message ? (
                     <div
@@ -814,8 +814,35 @@ export default function MCPServersPage() {
                     </div>
                 ) : null}
 
-                <section className="mcp-server-grid" aria-label="MCP servers">
-                    {servers.length === 0 ? (
+                <section className="mcp-server-grid" aria-label="MCP servers" aria-busy={workspaceStatus === "loading" || loading}>
+                    {workspaceStatus === "loading" || loading ? (
+                        <div className="mcp-empty-state" role="status" aria-live="polite">
+                            <LoaderCircle size={24} className="spin" aria-hidden="true" />
+                            <h2>Loading MCP servers</h2>
+                            <p>Checking the selected workspace for connected servers.</p>
+                        </div>
+                    ) : workspaceStatus === "error" ? (
+                        <div className="mcp-empty-state" role="alert">
+                            <AlertCircle size={24} aria-hidden="true" />
+                            <h2>Workspace unavailable</h2>
+                            <p>Reload the console or choose a workspace before managing MCP servers.</p>
+                        </div>
+                    ) : !workspace ? (
+                        <div className="mcp-empty-state">
+                            <Network size={24} aria-hidden="true" />
+                            <h2>Select a workspace</h2>
+                            <p>MCP servers belong to a workspace. Choose one to view or create servers.</p>
+                        </div>
+                    ) : error ? (
+                        <div className="mcp-empty-state" role="alert">
+                            <AlertCircle size={24} aria-hidden="true" />
+                            <h2>Could not load MCP servers</h2>
+                            <p>{error}</p>
+                            <button className="button secondary-button" type="button" onClick={() => void load()}>
+                                Retry
+                            </button>
+                        </div>
+                    ) : servers.length === 0 ? (
                         <div className="mcp-empty-state">
                             <div className="mcp-empty-icon">
                                 <Network size={28} aria-hidden="true" />
@@ -982,8 +1009,8 @@ export default function MCPServersPage() {
                     page={currentPage}
                     pageSize={pageSize}
                     totalItems={servers.length}
-                    onPageChange={setPage}
-                    onPageSizeChange={setPageSize}
+                    onPageChange={(nextPage) => setCatalog((current) => ({ ...current, page: String(nextPage) }))}
+                    onPageSizeChange={(nextSize) => setCatalog((current) => ({ ...current, page: "1", size: String(nextSize) }))}
                     ariaLabel="MCP servers pagination"
                 />
 

@@ -1,22 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Cloud, LoaderCircle, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { AppShell } from "../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
+import { PageHeader } from "../../components/primary-ui";
 import { PrimarySelect, type PrimarySelectOption } from "../../components/primary-select";
 import { PrimaryTextInput } from "../../components/primary-text-field";
-import { apiFetch, readApiError } from "../../lib/api";
+import { readApiError } from "../../lib/api";
 import { fetchAgents, fetchVersions, type Agent, type AgentVersionSummary } from "../../lib/agents";
+import { useCatalogUrlState } from "../../lib/use-catalog-url-state";
 import {
   createDeployment,
   fetchDeployments,
   type Deployment,
 } from "../../lib/deployments";
-
-type Workspace = { id: string; name: string; role: "OWNER" | "MEMBER" };
 
 const environments: PrimarySelectOption[] = [
   { value: "DEVELOPMENT", label: "Development" },
@@ -34,12 +35,13 @@ function EnvironmentBadge({ environment }: { environment: Deployment["environmen
 
 export default function DeploymentsPage() {
   const router = useRouter();
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const workspace = useSelectedWorkspace();
+  const workspaceStatus = useWorkspaceLoadStatus();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [items, setItems] = useState<Deployment[]>([]);
-  const [query, setQuery] = useState("");
+  const [catalog, setCatalog] = useCatalogUrlState({ q: "" });
+  const query = catalog.q;
   const [loading, setLoading] = useState(true);
-  const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -53,24 +55,8 @@ export default function DeploymentsPage() {
   const [versionsLoading, setVersionsLoading] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    void apiFetch("/v1/workspaces").then(async (response) => {
-      if (!response.ok) throw new Error(await readApiError(response));
-      const body = await response.json() as { data: Workspace[] };
-      const savedId = window.localStorage.getItem("vf-workspace-id");
-      const selected = body.data.find((item) => item.id === savedId) ?? body.data[0] ?? null;
-      if (!cancelled) setWorkspace(selected);
-    }).catch((reason: unknown) => {
-      if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load workspace.");
-    }).finally(() => {
-      if (!cancelled) setWorkspaceLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
     if (!workspace) {
-      setLoading(false);
+      if (workspaceStatus !== "loading") setLoading(false);
       return;
     }
     let cancelled = false;
@@ -87,7 +73,7 @@ export default function DeploymentsPage() {
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [workspace]);
+  }, [workspace, workspaceStatus]);
 
   useEffect(() => {
     if (!agentId) {
@@ -166,45 +152,38 @@ export default function DeploymentsPage() {
   }
 
   return <AppShell><div className="pagination-page deployment-catalog-page">
-    <div className="page-header">
-      <div>
-        <p className="eyebrow">VibesFactory / Platform</p>
-        <h1>Deployments</h1>
-        <p className="page-description">Publish a fixed agent version behind a stable API endpoint.</p>
-      </div>
-      {workspace?.role === "OWNER" ? <button className="button primary-button" type="button" onClick={() => { resetForm(); setCreateOpen(true); }}><Plus size={16} aria-hidden="true" />New deployment</button> : null}
-    </div>
+    <PageHeader className="deployment-catalog-header" title="Deployments" description="Publish a fixed agent version behind a stable API endpoint." actions={workspace?.role === "OWNER" ? <button className="button primary-button" type="button" onClick={() => { resetForm(); setCreateOpen(true); }}><Plus size={16} aria-hidden="true" />New deployment</button> : null} />
 
     {error ? <div className="form-error agent-alert" role="alert">{error}</div> : null}
     {workspace ? <section className="agent-toolbar" aria-label="Deployment filters">
-      <label className="agent-search"><Search size={16} aria-hidden="true" /><span className="sr-only">Search deployments</span><PrimaryTextInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search deployments…" /></label>
+      <label className="agent-search"><Search size={16} aria-hidden="true" /><span className="sr-only">Search deployments</span><PrimaryTextInput value={query} onChange={(event) => setCatalog((current) => ({ ...current, q: event.target.value }))} placeholder="Search deployments…" /></label>
       <span className="agent-toolbar-meta">{items.length} deployments in {workspace.name}</span>
     </section> : null}
 
-    {loading || workspaceLoading ? <section className="panel agent-state"><LoaderCircle className="spin" size={18} aria-hidden="true" />Loading deployments…</section> : null}
-    {!loading && !workspaceLoading && !error && !workspace ? <section className="panel agent-empty-state">
+    {loading || workspaceStatus === "loading" ? <section className="panel agent-state"><LoaderCircle className="spin" size={18} aria-hidden="true" />Loading deployments…</section> : null}
+    {workspaceStatus === "error" ? <section className="form-error agent-alert" role="alert">Workspace information could not be loaded. Use the retry control in the application header.</section> : null}
+    {!loading && workspaceStatus === "ready" && !error && !workspace ? <section className="panel agent-empty-state">
       <Cloud size={30} aria-hidden="true" />
       <h2>No workspace available</h2>
       <p className="panel-copy">Create or join a workspace before managing deployments.</p>
     </section> : null}
-    {!loading && !workspaceLoading && !error && workspace && filtered.length === 0 ? <section className="panel agent-empty-state">
+    {!loading && workspaceStatus === "ready" && !error && workspace && filtered.length === 0 ? <section className="panel agent-empty-state">
       <Cloud size={30} aria-hidden="true" />
       <h2>{items.length ? "No matching deployments" : "No deployments yet"}</h2>
       <p className="panel-copy">Choose a published agent version to create a stable endpoint for your application.</p>
       {items.length === 0 && workspace?.role === "OWNER" ? <button className="button primary-button" type="button" onClick={() => { resetForm(); setCreateOpen(true); }}><Plus size={15} aria-hidden="true" />Create deployment</button> : null}
     </section> : null}
 
-    {!loading && !workspaceLoading && filtered.length > 0 ? <section className="agent-grid deployment-grid">
+    {!loading && workspaceStatus === "ready" && !error && filtered.length > 0 ? <section className="agent-grid deployment-grid">
       {filtered.map((item) => <article className="agent-card deployment-card" key={item.id}>
-        <button className="agent-card-main" type="button" onClick={() => router.push(`/deployments/${item.id}`)}>
+        <Link className="agent-card-main" href={`/deployments/${item.id}`} aria-label={`Open ${item.name}`}>
           <div className="agent-card-top"><span className="agent-avatar"><Cloud size={17} aria-hidden="true" /></span><EnvironmentBadge environment={item.environment} /><span className={`status-badge ${item.status === "ACTIVE" ? "success" : "muted"}`}><span />{item.status === "ACTIVE" ? "Active" : "Disabled"}</span></div>
           <h2>{item.name}</h2>
           <p>{item.agent_name}</p>
           <div className="agent-card-meta">
-            <span><small>Endpoint slug</small><code>{item.slug}</code></span>
             <span><small>Published version</small><b>v{item.agent_version_number}</b></span>
           </div>
-        </button>
+        </Link>
         <footer><span>Updated {new Date(item.updated_at).toLocaleDateString()}</span><span className="card-open-arrow" aria-hidden="true">→</span></footer>
       </article>)}
     </section> : null}

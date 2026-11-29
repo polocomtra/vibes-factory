@@ -4,15 +4,13 @@ import { ArrowLeft, Check, CheckCircle2, CircleAlert, Clock3, FlaskConical, Load
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { AppShell } from "../../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../../components/app-shell";
 import { Dialog } from "../../../components/dialog";
 import { PrimarySelect } from "../../../components/primary-select";
 import { PrimaryTextArea, PrimaryTextInput } from "../../../components/primary-text-field";
-import { apiFetch, readApiError } from "../../../lib/api";
 import { fetchAgents, fetchModels, fetchVersions, type Agent, type AgentVersionSummary, type ModelDefinition } from "../../../lib/agents";
 import { compareEvaluationRuns, createEvaluationCase, createEvaluationRun, fetchEvaluationCases, fetchEvaluationDataset, fetchEvaluationResults, fetchEvaluationRuns, type EvaluationCase, type EvaluationDataset, type EvaluationResult, type EvaluationRun, type EvaluatorType } from "../../../lib/evaluations";
 
-type Workspace = { id: string; name: string; role: "OWNER" | "MEMBER" };
 type ComparisonMetricKey = "pass_rate" | "run_success_rate" | "quality_score" | "average_latency_ms" | "total_tokens" | "estimated_cost" | "tool_correctness";
 type ComparisonMetric = { key: ComparisonMetricKey; label: string; unit: "percent" | "milliseconds" | "tokens" | "currency"; direction: "higher" | "lower"; guidance: string };
 const comparisonMetrics: ComparisonMetric[] = [
@@ -45,7 +43,8 @@ export default function EvaluationDatasetPage() {
   const closeComparisonModalRef = useRef<HTMLButtonElement>(null);
   const comparisonModalRef = useRef<HTMLElement>(null);
   const savingCaseRef = useRef(false);
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const workspace = useSelectedWorkspace();
+  const workspaceStatus = useWorkspaceLoadStatus();
   const [dataset, setDataset] = useState<EvaluationDataset | null>(null);
   const [cases, setCases] = useState<EvaluationCase[]>([]);
   const [runs, setRuns] = useState<EvaluationRun[]>([]);
@@ -94,18 +93,20 @@ export default function EvaluationDatasetPage() {
 
   useEffect(() => {
     let cancelled = false;
+    if (!workspace) {
+      if (workspaceStatus !== "loading") {
+        setError("No workspace is available for this account.");
+        setLoading(false);
+      }
+      return () => { cancelled = true; };
+    }
+    const workspaceId = workspace.id;
     async function load() {
       try {
-        const response = await apiFetch("/v1/workspaces");
-        if (!response.ok) throw new Error(await readApiError(response));
-        const body = await response.json() as { data: Workspace[] };
-        const saved = window.localStorage.getItem("vf-workspace-id");
-        const selected = body.data.find((item) => item.id === saved) ?? body.data[0] ?? null;
-        if (!selected) throw new Error("No workspace is available for this account.");
-        const [agentList, modelList] = await Promise.all([fetchAgents(selected.id), fetchModels()]);
+        const [agentList, modelList] = await Promise.all([fetchAgents(workspaceId), fetchModels()]);
         await loadDataset();
         if (cancelled) return;
-        setWorkspace(selected); setAgents(agentList); setModels(modelList);
+        setAgents(agentList); setModels(modelList);
         setSelectedAgent("");
         setJudgeModel(modelList[0] ? `${modelList[0].provider}:${modelList[0].name}` : "");
       } catch (reason: unknown) {
@@ -114,7 +115,7 @@ export default function EvaluationDatasetPage() {
     }
     void load();
     return () => { cancelled = true; };
-  }, [loadDataset]);
+  }, [loadDataset, workspace, workspaceStatus]);
 
   useEffect(() => {
     if (!selectedAgent) { setVersions([]); setSelectedVersion(""); return; }

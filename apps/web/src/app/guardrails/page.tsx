@@ -12,11 +12,12 @@ import {
     SlidersHorizontal,
     X,
 } from "lucide-react";
+import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import { AppShell } from "../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
-import { apiFetch, readApiError } from "../../lib/api";
+import { PageHeader } from "../../components/primary-ui";
 import {
     createGuardrailPolicy,
     createGuardrailVersion,
@@ -86,7 +87,7 @@ function newRule(): GuardrailRule {
 
 function PolicyCard({ policy }: { policy: GuardrailPolicy }) {
     return (
-        <article className="guardrail-policy-card">
+        <Link href={`/guardrails/${policy.id}`} className="guardrail-policy-card guardrail-policy-card-link" aria-label={`Open ${policy.name}`}>
             <div className="guardrail-policy-card-topline">
                 <span className="guardrail-policy-icon" aria-hidden="true">
                     <FileCode2 size={17} />
@@ -103,7 +104,7 @@ function PolicyCard({ policy }: { policy: GuardrailPolicy }) {
             <footer className="guardrail-policy-card-footer">
                 <span>{policy.usage_count} active binding{policy.usage_count === 1 ? "" : "s"}</span>
             </footer>
-        </article>
+        </Link>
     );
 }
 
@@ -199,7 +200,8 @@ function GuardrailPolicyDialog({
 }
 
 export default function GuardrailsPage() {
-    const [workspace, setWorkspace] = useState<Workspace | null>(null);
+    const workspace = useSelectedWorkspace();
+    const workspaceStatus = useWorkspaceLoadStatus();
     const [policies, setPolicies] = useState<GuardrailPolicy[]>([]);
     const [loading, setLoading] = useState(true);
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -207,28 +209,12 @@ export default function GuardrailsPage() {
     const [message, setMessage] = useState<string | null>(null);
 
     useEffect(() => {
-        let cancelled = false;
-        async function loadWorkspace() {
-            try {
-                const response = await apiFetch("/v1/workspaces");
-                if (!response.ok) throw new Error(await readApiError(response));
-                const body = await response.json() as { data: Workspace[] };
-                const saved = window.localStorage.getItem("vf-workspace-id");
-                const selected = body.data.find((item) => item.id === saved) ?? body.data[0] ?? null;
-                if (!cancelled) setWorkspace(selected);
-            } catch (reason: unknown) { if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load workspaces."); }
-        }
-        void loadWorkspace();
-        return () => { cancelled = true; };
-    }, []);
-
-    useEffect(() => {
-        if (!workspace) { setLoading(false); return; }
+        if (!workspace) { if (workspaceStatus !== "loading") setLoading(false); return; }
         let cancelled = false;
         setLoading(true);
         void fetchGuardrails(workspace.id).then((items) => { if (!cancelled) setPolicies(items); }).catch((reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load guardrails."); }).finally(() => { if (!cancelled) setLoading(false); });
         return () => { cancelled = true; };
-    }, [workspace]);
+    }, [workspace, workspaceStatus]);
 
     async function handleCreated(policy: GuardrailPolicy) {
         setDialogOpen(false);
@@ -239,10 +225,11 @@ export default function GuardrailsPage() {
     return (
         <AppShell>
             <div className="guardrails-page">
-                <header className="page-header guardrails-page-header"><div><p className="eyebrow">VibesFactory / Platform</p><h1>Guardrails</h1><p className="page-description">Protect agent runs by checking input, model output, and tool activity.</p></div><div className="guardrails-header-actions"><span className="status-badge success"><span />Platform baseline v2</span><button className="button primary-button" type="button" onClick={() => { setError(null); setDialogOpen(true); }} disabled={!workspace}><Plus size={15} aria-hidden="true" />Create policy</button></div></header>
+                <PageHeader className="guardrails-page-header" title="Guardrails" description="Protect agent runs by checking input, model output, and tool activity." actions={<div className="guardrails-header-actions"><span className="status-badge success"><span />Platform baseline v2</span><button className="button primary-button" type="button" onClick={() => { setError(null); setDialogOpen(true); }} disabled={!workspace}><Plus size={15} aria-hidden="true" />Create policy</button></div>} />
                 {error ? <div className="form-error agent-alert" role="alert" tabIndex={-1}><AlertCircle size={15} aria-hidden="true" />{error}</div> : null}
                 {message ? <div className="form-success agent-alert" role="status"><Check size={15} aria-hidden="true" />{message}</div> : null}
-                {!loading && !workspace ? <section className="panel guardrails-empty-state"><ShieldCheck size={28} aria-hidden="true" /><h2>Create a workspace first</h2><p className="panel-copy">Guardrail policies are isolated by workspace.</p></section> : null}
+                {workspaceStatus === "error" ? <section className="form-error agent-alert" role="alert">Workspace information could not be loaded. Use the retry control in the application header.</section> : null}
+                {!loading && workspaceStatus === "ready" && !workspace ? <section className="panel guardrails-empty-state"><ShieldCheck size={28} aria-hidden="true" /><h2>Create a workspace first</h2><p className="panel-copy">Guardrail policies are isolated by workspace.</p></section> : null}
                 {workspace ? <>
                     <details className="panel guardrails-how-panel">
                         <summary className="guardrails-how-heading">

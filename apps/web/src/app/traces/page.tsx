@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AppShell } from "../../components/app-shell";
 import { PaginationControls } from "../../components/pagination-controls";
+import { PageHeader } from "../../components/primary-ui";
 import { fetchTraces, type TraceListItem } from "../../lib/runtime";
 
 type LayoutMode = "grid" | "list";
@@ -360,15 +361,7 @@ export default function TracesPage() {
     return (
         <AppShell>
             <div className="pagination-page traces-page">
-                <div className="page-header traces-header">
-                    <div>
-                        <p className="eyebrow">VibesFactory / Observe</p>
-                        <h1>Traces</h1>
-                        <p className="page-description">
-                            Explore runs across all accessible workspaces. This view is not limited to the selected workspace.
-                        </p>
-                    </div>
-                    <div className="traces-header-actions">
+                <PageHeader className="traces-header" title="Traces" description="Explore runs across all accessible workspaces. This view is not limited to the selected workspace." actions={<div className="traces-header-actions">
                         <span className="traces-count" aria-live="polite">
                             {loading && traces.length === 0 ? <strong>Loading…</strong> : error && traces.length === 0 ? <strong>Unavailable</strong> : <><strong>{summary.total}</strong> traces{loading ? " · Updating" : error ? " · Previous results" : ""}</>}
                         </span>
@@ -396,8 +389,7 @@ export default function TracesPage() {
                                 <List size={15} aria-hidden="true" />
                             </button>
                         </div>
-                    </div>
-                </div>
+                    </div>} />
                 <section
                     className="panel traces-filter-panel"
                     aria-label="Trace filters"
@@ -557,6 +549,7 @@ export default function TracesPage() {
                             page={currentPage}
                             pageSize={pageSize}
                             totalItems={sessionItems.length}
+                            suppressSinglePage={false}
                             onPageChange={setPage}
                             onPageSizeChange={setPageSize}
                             ariaLabel="Traces pagination"

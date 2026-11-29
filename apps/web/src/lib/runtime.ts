@@ -7,6 +7,8 @@ export type Session = {
   title: string | null;
   created_at: string;
   last_activity_at: string;
+  last_message_preview: string | null;
+  latest_run: { id: string; status: Run["status"]; agent_version_id: string; created_at: string } | null;
 };
 export type Message = {
   id: string;
@@ -60,7 +62,7 @@ export type Run = {
     model_calls?: number;
   };
   estimated_cost: string | number | null;
-  error: { code: string; message: string } | null;
+  error: { code: string; message: string; details?: Record<string, unknown> } | null;
   started_at: string | null;
   completed_at: string | null;
   created_at: string;
@@ -255,15 +257,23 @@ export type TraceFilters = {
 };
 
 export async function fetchSessions(agentId: string): Promise<Session[]> {
-  const response = await apiFetch(`/v1/agents/${agentId}/sessions`);
+  const page = await fetchSessionPage(agentId, { sort: "last_activity" });
+  return page.data;
+}
+
+export async function fetchSessionPage(agentId: string, options: { query?: string; cursor?: string; sort?: "last_activity" | "created_at" } = {}): Promise<Collection<Session>> {
+  const params = new URLSearchParams({ limit: "50", sort: options.sort ?? "last_activity" });
+  if (options.query?.trim()) params.set("q", options.query.trim());
+  if (options.cursor) params.set("cursor", options.cursor);
+  const response = await apiFetch(`/v1/agents/${agentId}/sessions?${params.toString()}`);
   await assertOk(response);
-  return (await response.json() as Collection<Session>).data;
+  return await response.json() as Collection<Session>;
 }
 
 export async function createSession(agentId: string): Promise<Session> {
   const response = await apiFetch(`/v1/agents/${agentId}/sessions`, {
     method: "POST",
-    body: JSON.stringify({ title: "Playground session" }),
+    body: JSON.stringify({}),
   });
   await assertOk(response);
   return await response.json() as Session;

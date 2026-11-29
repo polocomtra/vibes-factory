@@ -9,13 +9,23 @@ export type ToolVersion = {
   created_at: string;
 };
 
-export type ToolVersionDetail = ToolVersion & {
+export type ToolVersionDetail = {
+  id: string;
   tool_id: string;
   workspace_id: string;
+  version_number: number;
+  name: string;
   description: string | null;
   input_schema: Record<string, unknown>;
   output_schema: Record<string, unknown> | null;
   executor: { type: string; config: Record<string, unknown> };
+  mcp_server_id: string | null;
+  timeout_seconds: number;
+  retry_policy: Record<string, unknown>;
+  risk_level: "LOW" | "MEDIUM" | "HIGH";
+  side_effect: boolean;
+  idempotent: boolean;
+  created_at: string;
 };
 
 export type Tool = {
@@ -81,6 +91,12 @@ export async function fetchTools(workspaceId: string): Promise<Tool[]> {
   const response = await apiFetch("/v1/workspaces/" + workspaceId + "/tools");
   if (!response.ok) throw new Error(await readApiError(response));
   return (await response.json() as ToolCollection).data;
+}
+
+export async function fetchTool(toolId: string): Promise<Tool> {
+  const response = await apiFetch(`/v1/tools/${toolId}`);
+  if (!response.ok) throw new Error(await readApiError(response));
+  return await response.json() as Tool;
 }
 
 export async function deleteTool(toolId: string): Promise<void> {

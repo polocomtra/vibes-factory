@@ -18,6 +18,7 @@ import {
     FlaskConical,
     LayoutDashboard,
     KeyRound,
+    LogOut,
     Menu,
     Moon,
     Network,
@@ -37,10 +38,12 @@ import { RouteFeatureHelp } from "./feature-help";
 
 export type ThemePreference = "system" | "dark" | "light";
 
+const ShellMountedContext = createContext(false);
 const MonitoringWorkspaceContext = createContext<string | null>(null);
 const WorkspaceRoleContext = createContext<WorkspaceSummary["role"] | null>(null);
 export type WorkspaceLoadStatus = "loading" | "ready" | "error";
 const WorkspaceStatusContext = createContext<WorkspaceLoadStatus>("loading");
+const SelectedWorkspaceContext = createContext<WorkspaceSummary | null>(null);
 
 export function useSelectedWorkspaceId() {
     return useContext(MonitoringWorkspaceContext);
@@ -52,6 +55,10 @@ export function useSelectedWorkspaceRole() {
 
 export function useWorkspaceLoadStatus() {
     return useContext(WorkspaceStatusContext);
+}
+
+export function useSelectedWorkspace() {
+    return useContext(SelectedWorkspaceContext);
 }
 
 type WorkspaceSummary = {
@@ -83,7 +90,7 @@ const navItems: NavItem[] = [
     { label: "Traces", icon: Radio, group: "Operate", href: "/traces" },
     { label: "Monitoring", icon: Activity, group: "Operate", href: "/monitoring" },
     { label: "Evaluations", icon: FlaskConical, group: "Evaluate", href: "/evaluations" },
-    { label: "Model", icon: KeyRound, group: "System", href: "/settings/model-connections" },
+    { label: "Model connections", icon: KeyRound, group: "System", href: "/settings/model-connections" },
     { label: "Settings", icon: Settings, group: "System", href: "/settings" },
 ];
 
@@ -404,6 +411,7 @@ function SidebarPanel({
     onNavigate,
     onCollapse,
     onClose,
+    onLogout,
 }: {
     collapsed: boolean;
     mobileOpen: boolean;
@@ -416,7 +424,25 @@ function SidebarPanel({
     onNavigate: (href: string) => void;
     onCollapse: () => void;
     onClose: () => void;
+    onLogout: () => void;
 }) {
+    const pathname = usePathname();
+    const groups = ["Build", "Platform", "Operate", "Evaluate", "System"];
+    const activeGroup = navItems.find((item) => item.href === pathname || pathname.startsWith(`${item.href}/`))?.group;
+    const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
+        () => Object.fromEntries(groups.map((group) => [group, group === activeGroup])),
+    );
+    useEffect(() => {
+        if (activeGroup) setExpandedGroups((current) => ({ ...current, [activeGroup]: true }));
+    }, [activeGroup]);
+    const renderItem = (item: NavItem) => {
+        const Icon = item.icon;
+        return <a href={item.href} className={activeItem === item.label ? "nav-item active" : "nav-item"} aria-current={activeItem === item.label ? "page" : undefined} title={collapsed ? item.label : undefined} onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onNavigate(item.href);
+        }}><Icon size={17} strokeWidth={1.8} aria-hidden="true" /><span>{item.label}</span></a>;
+    };
     return (
         <aside className={`sidebar ${collapsed ? "collapsed" : ""} ${className}`.trim()} data-mobile-open={mobileOpen ? "true" : undefined} inert={inert ? true : undefined}>
             <div className="sidebar-topline">
@@ -427,26 +453,24 @@ function SidebarPanel({
             </div>
             <WorkspaceSwitcher workspaces={workspaces} selectedWorkspaceId={selectedWorkspaceId} onChange={onWorkspaceChange} />
             <nav className="sidebar-nav" aria-label="Primary navigation">
-                {navItems.map((item, index) => {
-                    const Icon = item.icon;
-                    const previousItem = navItems[index - 1];
-                    const showGroupLabel = Boolean(item.group) && item.group !== previousItem?.group;
-                    return (
-                        <div className="nav-entry" key={item.label}>
-                            {showGroupLabel ? <div className="nav-group-label">{collapsed ? null : item.group}</div> : null}
-                            <a href={item.href} className={activeItem === item.label ? "nav-item active" : "nav-item"} aria-current={activeItem === item.label ? "page" : undefined} title={collapsed ? item.label : undefined} onClick={(event) => {
-                                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                                event.preventDefault();
-                                onNavigate(item.href);
-                            }}>
-                                <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
-                                <span>{item.label}</span>
-                            </a>
-                        </div>
-                    );
+                <div className="nav-entry">{renderItem(navItems[0])}</div>
+                {groups.filter((group) => group !== "System").map((group) => {
+                    const items = navItems.filter((item) => item.group === group);
+                    const expanded = collapsed || expandedGroups[group];
+                    return <section className="nav-group" key={group} aria-label={`${group} navigation`}>
+                        <button className="nav-group-toggle" type="button" aria-label={`${group} navigation group`} title={collapsed ? group : undefined} disabled={collapsed} aria-expanded={expanded} onClick={() => setExpandedGroups((current) => ({ ...current, [group]: !current[group] }))}>
+                            <span>{collapsed ? group.slice(0, 1) : group}</span>{!collapsed ? <ChevronDown size={14} aria-hidden="true" /> : null}
+                        </button>
+                        {expanded ? items.map((item) => <div className="nav-entry" key={item.label}>{renderItem(item)}</div>) : null}
+                    </section>;
                 })}
             </nav>
             <div className="sidebar-footer">
+                <div className="sidebar-footer-links">{navItems.filter((item) => item.group === "System").map((item) => <div className="nav-entry" key={item.label}>{renderItem(item)}</div>)}</div>
+                <button className="nav-item sidebar-logout" type="button" aria-label="Log out" title={collapsed ? "Log out" : undefined} onClick={onLogout}>
+                    <LogOut size={17} strokeWidth={1.8} aria-hidden="true" />
+                    <span>Log out</span>
+                </button>
                 <button className="collapse-button" type="button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={onCollapse}>
                     {collapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
                 </button>
@@ -456,6 +480,11 @@ function SidebarPanel({
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+    if (useContext(ShellMountedContext)) return <>{children}</>;
+    return <ConsoleShell>{children}</ConsoleShell>;
+}
+
+function ConsoleShell({ children }: { children: React.ReactNode }) {
     const { preference, resolvedTheme, updatePreference } = useTheme();
     const pathname = usePathname();
     const router = useRouter();
@@ -481,7 +510,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             path === "/settings/model-connections" ||
             path.startsWith("/settings/model-connections/")
         )
-            return "Model";
+            return "Model connections";
         if (path === "/settings") return "Settings";
         return "Dashboard";
     };
@@ -495,15 +524,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     >(null);
     const [workspaceLoadStatus, setWorkspaceLoadStatus] = useState<WorkspaceLoadStatus>("loading");
     const [workspaceIdentityRetry, setWorkspaceIdentityRetry] = useState(0);
-    const [isMobileViewport, setIsMobileViewport] = useState(false);
+    const [viewportMode, setViewportMode] = useState<"desktop" | "rail" | "mobile">("desktop");
+    const [logoutError, setLogoutError] = useState<string | null>(null);
     const mobileTriggerRef = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
-        const media = window.matchMedia("(max-width: 640px)");
-        const sync = () => setIsMobileViewport(media.matches);
+        const sync = () => {
+            const width = window.innerWidth;
+            const mode = width <= 640 ? "mobile" : width <= 1023 ? "rail" : "desktop";
+            setViewportMode(mode);
+            setSidebarCollapsed(mode === "rail" || (mode === "desktop" && window.localStorage.getItem("vf-sidebar-collapsed") === "true"));
+        };
         sync();
-        media.addEventListener("change", sync);
-        return () => media.removeEventListener("change", sync);
+        window.addEventListener("resize", sync);
+        return () => window.removeEventListener("resize", sync);
     }, []);
 
     useEffect(() => {
@@ -549,6 +583,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         router.push(href);
     };
 
+    async function logOut() {
+        setLogoutError(null);
+        if (supabase) {
+            const { error } = await supabase.auth.signOut();
+            if (error) {
+                setLogoutError("Unable to log out. Please try again.");
+                return;
+            }
+        }
+        window.localStorage.removeItem("vf-workspace-id");
+        router.replace("/login");
+    }
+
     const runtimeLayout = pathname.includes("/playground");
     const selectedWorkspaceRole = workspaces.find((workspace) => workspace.id === selectedWorkspaceId)?.role ?? null;
     const workflowLayout = pathname.startsWith("/workflows/") || pathname.startsWith("/workflow-runs/");
@@ -560,7 +607,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         .filter(Boolean)
         .join(" ");
 
+    function selectWorkspace(workspaceId: string) {
+        if (workspaceId === selectedWorkspaceId) return;
+        setSelectedWorkspaceId(workspaceId);
+        window.localStorage.setItem("vf-workspace-id", workspaceId);
+        window.dispatchEvent(
+            new CustomEvent("vf-workspace-change", { detail: { workspaceId } }),
+        );
+    }
+
     return (
+        <ShellMountedContext.Provider value={true}>
+        <SelectedWorkspaceContext.Provider value={workspaces.find((workspace) => workspace.id === selectedWorkspaceId) ?? null}>
         <WorkspaceStatusContext.Provider value={workspaceLoadStatus}>
         <MonitoringWorkspaceContext.Provider value={selectedWorkspaceId}>
         <WorkspaceRoleContext.Provider value={selectedWorkspaceRole}>
@@ -571,19 +629,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 mobileOpen={false}
                 activeItem={activeItem}
                 className="desktop-sidebar"
-                inert={isMobileViewport}
+                inert={viewportMode !== "desktop"}
                 workspaces={workspaces}
                 selectedWorkspaceId={selectedWorkspaceId}
-                onWorkspaceChange={(workspaceId) => {
-                    setSelectedWorkspaceId(workspaceId);
-                    window.localStorage.setItem("vf-workspace-id", workspaceId);
-                }}
+                onWorkspaceChange={selectWorkspace}
                 onNavigate={navigate}
-                onCollapse={() => setSidebarCollapsed((current) => !current)}
+                onCollapse={() => setSidebarCollapsed((current) => {
+                    const next = !current;
+                    window.localStorage.setItem("vf-sidebar-collapsed", String(next));
+                    return next;
+                })}
                 onClose={() => setMobileOpen(false)}
+                onLogout={() => void logOut()}
             />
             <Drawer
-                open={isMobileViewport && mobileOpen}
+                open={viewportMode !== "desktop" && mobileOpen}
                 onClose={() => setMobileOpen(false)}
                 labelledBy="mobile-navigation-heading"
                 className="vf-drawer-nav"
@@ -598,13 +658,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         className="mobile-drawer-sidebar"
                         workspaces={workspaces}
                         selectedWorkspaceId={selectedWorkspaceId}
-                        onWorkspaceChange={(workspaceId) => {
-                            setSelectedWorkspaceId(workspaceId);
-                            window.localStorage.setItem("vf-workspace-id", workspaceId);
-                        }}
+                        onWorkspaceChange={selectWorkspace}
                         onNavigate={navigate}
                         onCollapse={() => setSidebarCollapsed(false)}
                         onClose={() => setMobileOpen(false)}
+                        onLogout={() => void logOut()}
                     />
                 </div>
             </Drawer>
@@ -620,7 +678,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         <Menu size={19} aria-hidden="true" />
                     </button>
                     <div className="breadcrumb">
-                        <span>Workspace</span>
+                        <span>{workspaces.find((workspace) => workspace.id === selectedWorkspaceId)?.name ?? "Workspace"}</span>
                         <span className="breadcrumb-separator">/</span>
                         <strong>{activeItem}</strong>
                     </div>
@@ -640,8 +698,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                 </header>
                 {workspaceLoadStatus === "error" ? <div className="shell-load-notice" role="alert"><span>Workspace information could not be refreshed.</span><button type="button" className="text-button" onClick={() => setWorkspaceIdentityRetry((retry) => retry + 1)}>Retry</button></div> : null}
+                {logoutError ? <div className="shell-load-notice" role="alert">{logoutError}</div> : null}
 
                 <div
+                    key={selectedWorkspaceId ?? "no-workspace"}
                     className={
                         runtimeLayout
                             ? "content-frame runtime-content-frame"
@@ -658,5 +718,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </WorkspaceRoleContext.Provider>
         </MonitoringWorkspaceContext.Provider>
         </WorkspaceStatusContext.Provider>
+        </SelectedWorkspaceContext.Provider>
+        </ShellMountedContext.Provider>
     );
+}
+
+export function ConsoleLayout({ children }: { children: React.ReactNode }) {
+    const pathname = usePathname();
+    if (pathname === "/login" || pathname.startsWith("/auth/")) return <>{children}</>;
+    return <AppShell>{children}</AppShell>;
 }

@@ -21,12 +21,21 @@ class SessionUpdateRequest(BaseModel):
     title: str | None = Field(max_length=255)
 
 
+class LatestSessionRun(BaseModel):
+    id: UUID
+    status: str
+    agent_version_id: UUID
+    created_at: datetime
+
+
 class SessionResponse(BaseModel):
     id: UUID
     agent_id: UUID
     title: str | None
     created_at: datetime
     last_activity_at: datetime
+    last_message_preview: str | None = None
+    latest_run: LatestSessionRun | None = None
 
 
 class MessageResponse(BaseModel):

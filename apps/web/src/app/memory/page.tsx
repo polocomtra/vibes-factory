@@ -12,10 +12,11 @@ import {
 import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
 
-import { AppShell, useSelectedWorkspaceId } from "../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
 import { PaginationControls } from "../../components/pagination-controls";
-import { apiFetch, readApiError } from "../../lib/api";
+import { PageHeader } from "../../components/primary-ui";
+import { useCatalogUrlState } from "../../lib/use-catalog-url-state";
 import {
     createMemoryStore,
     listMemoryStores,
@@ -205,11 +206,12 @@ function MemoryStoreCard({ store }: { store: MemoryStore }) {
 }
 
 function MemoryContent() {
-    const selectedWorkspaceId = useSelectedWorkspaceId();
-    const [workspace, setWorkspace] = useState<Workspace | null>(null);
+    const workspace = useSelectedWorkspace();
+    const workspaceStatus = useWorkspaceLoadStatus();
     const [stores, setStores] = useState<MemoryStore[]>([]);
-    const [currentPage, setCurrentPage] = useState(1);
-    const [pageSize, setPageSize] = useState(12);
+    const [catalog, setCatalog, catalogReady] = useCatalogUrlState({ page: "1", size: "12", cursor: "" });
+    const currentPage = Math.max(1, Number.parseInt(catalog.page, 10) || 1);
+    const pageSize = Math.max(1, Number.parseInt(catalog.size, 10) || 12);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [cursorHistory, setCursorHistory] = useState<
         Array<string | undefined>
@@ -220,38 +222,36 @@ function MemoryContent() {
     const [dialogOpen, setDialogOpen] = useState(false);
 
     useEffect(() => {
+        if (!catalogReady) return;
+        if (!workspace) {
+            setLoading(workspaceStatus === "loading");
+            setStores([]);
+            return;
+        }
         let cancelled = false;
+        const workspaceId = workspace.id;
 
         async function load() {
             setLoading(true);
             setError(null);
             try {
-                const response = await apiFetch("/v1/workspaces");
-                if (!response.ok) throw new Error(await readApiError(response));
-                const body = (await response.json()) as {
-                    data: Workspace[];
-                };
-                const savedId = selectedWorkspaceId ?? window.localStorage.getItem("vf-workspace-id");
-                const selectedWorkspace =
-                    body.data.find((item) => item.id === savedId) ??
-                    body.data[0] ??
-                    null;
-                if (!selectedWorkspace) {
-                    setWorkspace(null);
-                    setStores([]);
+                if (currentPage > 1 && !catalog.cursor) {
+                    setCatalog((current) => ({ ...current, page: "1" }));
                     return;
                 }
                 const storePage = await listMemoryStores(
-                    selectedWorkspace.id,
-                    undefined,
-                    12,
+                    workspaceId,
+                    catalog.cursor || undefined,
+                    pageSize,
                 );
                 if (cancelled) return;
-                setWorkspace(selectedWorkspace);
                 setStores(storePage.data);
                 setNextCursor(storePage.pagination.next_cursor);
-                setCurrentPage(1);
-                setCursorHistory([undefined]);
+                setCursorHistory((current) => {
+                    const next = current.slice(0, currentPage);
+                    next[currentPage - 1] = catalog.cursor || undefined;
+                    return next;
+                });
             } catch (reason: unknown) {
                 if (!cancelled) {
                     setError(
@@ -269,38 +269,18 @@ function MemoryContent() {
         return () => {
             cancelled = true;
         };
-    }, [retryKey, selectedWorkspaceId]);
+    }, [retryKey, workspace, workspaceStatus, catalogReady, catalog.cursor, currentPage, pageSize, setCatalog]);
 
-    async function loadPage(
+    function loadPage(
         cursor: string | undefined,
         targetPage: number,
         size = pageSize,
     ) {
         if (!workspace) return;
-        setLoading(true);
-        setError(null);
-        try {
-            const page = await listMemoryStores(workspace.id, cursor, size);
-            setStores(page.data);
-            setNextCursor(page.pagination.next_cursor);
-            setCurrentPage(targetPage);
-            setCursorHistory((current) => {
-                const next = current.slice(0, targetPage);
-                next[targetPage - 1] = cursor;
-                return next;
-            });
-        } catch (reason: unknown) {
-            setError(
-                reason instanceof Error
-                    ? reason.message
-                    : "Unable to load memory stores.",
-            );
-        } finally {
-            setLoading(false);
-        }
+        setCatalog((current) => ({ page: String(targetPage), size: String(size), cursor: cursor ?? "" }));
     }
 
-    async function changePage(targetPage: number) {
+    function changePage(targetPage: number) {
         if (!workspace || targetPage < 1 || targetPage === currentPage) {
             return;
         }
@@ -309,28 +289,18 @@ function MemoryContent() {
                 ? (nextCursor ?? undefined)
                 : cursorHistory[targetPage - 1];
         if (targetPage > currentPage && !nextCursor) return;
-        await loadPage(cursor, targetPage);
+        loadPage(cursor, targetPage);
     }
 
-    async function changePageSize(size: number) {
-        setPageSize(size);
+    function changePageSize(size: number) {
         setCursorHistory([undefined]);
-        await loadPage(undefined, 1, size);
+        loadPage(undefined, 1, size);
     }
 
     return (
         <>
             <div className="pagination-page memory-page memory-overview-page">
-                <div className="page-header memory-page-header">
-                    <div>
-                        <p className="eyebrow">VibesFactory / Connect</p>
-                        <h1>Memory</h1>
-                        <p className="page-description">
-                            Durable facts that help agents remember users
-                            without copying conversation history.
-                        </p>
-                    </div>
-                    <div className="memory-header-actions">
+                <PageHeader className="memory-page-header" title="Memory" description="Durable facts that help agents remember users without copying conversation history." actions={<div className="memory-header-actions">
                         <button
                             className="button primary-button"
                             type="button"
@@ -341,8 +311,7 @@ function MemoryContent() {
                             <Plus size={15} aria-hidden="true" />
                             New store
                         </button>
-                    </div>
-                </div>
+                    </div>} />
 
                 {error ? (
                     <div className="form-error memory-feedback" role="alert">

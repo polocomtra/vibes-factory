@@ -200,6 +200,44 @@ async def delete_tool_route(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.get("/tools/{tool_id}", response_model=ToolResponse)
+async def get_tool_route(
+    tool_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ToolResponse:
+    tool = await session.get(Tool, tool_id)
+    if tool is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "RESOURCE_NOT_FOUND",
+                "message": "The tool was not found.",
+                "details": {},
+            },
+        )
+    await require_workspace_membership(tool.workspace_id, user, session)
+    versions = list(
+        (
+            await session.scalars(
+                select(ToolVersion)
+                .where(
+                    ToolVersion.tool_id == tool.id,
+                    ToolVersion.workspace_id == tool.workspace_id,
+                )
+                .order_by(ToolVersion.version_number.desc())
+            )
+        ).all()
+    )
+    latest = versions[0] if versions else None
+    mcp_server = (
+        await session.get(MCPServer, latest.mcp_server_id)
+        if latest and latest.mcp_server_id
+        else None
+    )
+    return _tool_response(tool, versions, mcp_server)
+
+
 @router.post(
     "/tools/{tool_id}/versions",
     response_model=ToolVersionResponse,

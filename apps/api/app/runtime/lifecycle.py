@@ -321,6 +321,16 @@ class RunLifecycle:
             token_count=1,
         )
         conversation.last_activity_at = now
+        if not conversation.title and not conversation.metadata_json.get(
+            "title_origin"
+        ):
+            generated_title = " ".join(request.input.text.split())[:80].rstrip()
+            if generated_title:
+                conversation.title = generated_title
+                conversation.metadata_json = {
+                    **conversation.metadata_json,
+                    "title_origin": "auto",
+                }
         # Flush the circular trace/run dependency in a safe order: the trace
         # is created first, then the root run, then the trace points back to
         # that run before dependent spans/messages are inserted.

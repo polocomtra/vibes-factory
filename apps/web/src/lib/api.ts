@@ -2,7 +2,41 @@ import { supabase } from "./supabase";
 
 const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+let workspaceRequestController: AbortController | null = null;
+
+function getWorkspaceSignal() {
+  if (typeof window === "undefined") return undefined;
+  if (!workspaceRequestController) {
+    workspaceRequestController = new AbortController();
+    window.addEventListener("vf-workspace-change", () => {
+      workspaceRequestController?.abort();
+      workspaceRequestController = new AbortController();
+    });
+  }
+  return workspaceRequestController.signal;
+}
+
+function combineSignals(signals: Array<AbortSignal | null | undefined>) {
+  const activeSignals = signals.filter((signal): signal is AbortSignal => Boolean(signal));
+  if (activeSignals.length === 0) return undefined;
+  if (activeSignals.length === 1) return activeSignals[0];
+  const controller = new AbortController();
+  for (const signal of activeSignals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+  }
+  return controller.signal;
+}
+
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const signal = combineSignals([
+    init.signal,
+    method === "GET" || method === "HEAD" ? getWorkspaceSignal() : undefined,
+  ]);
   const accessToken = supabase ? (await supabase.auth.getSession()).data.session?.access_token : null;
   const headers = new Headers(init.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
@@ -12,7 +46,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (init.body && !isFormDataBody && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
-  return fetch(`${apiUrl}${path}`, { ...init, headers, cache: "no-store" });
+  return fetch(`${apiUrl}${path}`, { ...init, headers, cache: "no-store", signal });
 }
 
 export class ApiRequestError extends Error {

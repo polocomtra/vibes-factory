@@ -22,6 +22,9 @@ export const PrimaryTextInput = forwardRef<
 });
 
 /** Shared themed textarea primitive for app-owned multi-line fields. */
-export function PrimaryTextArea(props: PrimaryTextAreaProps) {
-  return <textarea {...props} className={`primary-textarea ${props.className ?? ""}`.trim()} />;
-}
+export const PrimaryTextArea = forwardRef<
+  HTMLTextAreaElement,
+  PrimaryTextAreaProps
+>(function PrimaryTextArea(props, ref) {
+  return <textarea {...props} ref={ref} className={`primary-textarea ${props.className ?? ""}`.trim()} />;
+});

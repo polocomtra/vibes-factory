@@ -66,6 +66,10 @@ export async function fetchGuardrails(workspaceId: string): Promise<GuardrailPol
   return (await json<Collection<GuardrailPolicy>>(response)).data;
 }
 
+export async function fetchGuardrailPolicy(policyId: string): Promise<GuardrailPolicy> {
+  return json(await apiFetch(`/v1/guardrails/${policyId}`));
+}
+
 export async function createGuardrailPolicy(workspaceId: string, name: string, description: string): Promise<GuardrailPolicy> {
   return json(await apiFetch(`/v1/workspaces/${workspaceId}/guardrails`, {
     method: "POST",

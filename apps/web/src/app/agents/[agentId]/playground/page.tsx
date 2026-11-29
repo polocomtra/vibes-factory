@@ -37,7 +37,7 @@ import {
 } from "react";
 import remarkGfm from "remark-gfm";
 
-import { AppShell } from "../../../../components/app-shell";
+import { AppShell, useSelectedWorkspace } from "../../../../components/app-shell";
 import { ApprovalDecisionCard } from "../../../../components/approval-decision-card";
 import { Dialog } from "../../../../components/dialog";
 import { AttachmentControls, AttachmentStatus, MessageAttachments, usePlaygroundAttachments } from "../../../../components/playground-attachments";
@@ -58,6 +58,7 @@ import {
     fetchRunArtifactContent,
     fetchRunArtifacts,
     fetchSessionTraces,
+    fetchSessionPage,
     fetchSpan,
     fetchTraceSpans,
     type Message,
@@ -79,6 +80,7 @@ import {
     type Agent,
     type AgentVersionSummary,
 } from "../../../../lib/agents";
+import { supabase } from "../../../../lib/supabase";
 
 function dateLabel(value: string) {
     const date = new Date(value);
@@ -104,6 +106,15 @@ function tokenLabel(value: number | undefined) {
     return value === undefined ? "—" : value.toLocaleString();
 }
 
+function costLabel(value: string | number | null | undefined) {
+    if (value === null || value === undefined || value === "") return "Unknown";
+    const amount = Number(value);
+    if (!Number.isFinite(amount)) return "Unknown";
+    if (amount === 0) return "$0.00 USD";
+    if (Math.abs(amount) < 0.01) return "<$0.01 USD";
+    return `${new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(amount)} USD`;
+}
+
 function StatusBadge({ status }: { status: string }) {
     const tone =
         status === "COMPLETED"
@@ -112,6 +123,8 @@ function StatusBadge({ status }: { status: string }) {
               ? "error"
               : status === "RUNNING"
                 ? "info"
+                : status === "SENDING"
+                  ? "info"
                 : "muted";
     return (
         <span className={`status-badge ${tone}`}>
@@ -924,12 +937,14 @@ function RunArtifactsPanel({
 function PlaygroundMessage({
     message,
     agentName,
+    partial = false,
     tools = [],
     fallbackCitations = [],
     attachments = [],
 }: {
     message: Message;
     agentName: string;
+    partial?: boolean;
     tools?: ToolCallRecord[];
     fallbackCitations?: Citation[];
     attachments?: import("../../../../lib/attachments").Attachment[];
@@ -982,6 +997,7 @@ function PlaygroundMessage({
                     >
                         {dateLabel(message.created_at)}
                     </time>
+                    {partial ? <span className="partial-response-label">Partial response</span> : null}
                 </div>
                 <MessageContent message={message} />
                 {message.role === "USER" && Array.isArray(message.content.attachment_ids) ? (
@@ -1410,6 +1426,7 @@ export default function PlaygroundPage() {
     const params = useParams<{ agentId: string }>();
     const router = useRouter();
     const agentId = params.agentId;
+    const workspace = useSelectedWorkspace();
     const [agent, setAgent] = useState<Agent | null>(null);
     const [versions, setVersions] = useState<AgentVersionSummary[]>([]);
     const [selectedVersionId, setSelectedVersionId] = useState("");
@@ -1444,12 +1461,119 @@ export default function PlaygroundPage() {
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [ambiguousSubmission, setAmbiguousSubmission] = useState(false);
     const messageListRef = useRef<HTMLDivElement>(null);
+    const composerRef = useRef<HTMLTextAreaElement>(null);
     const autoScrollMessagesRef = useRef(true);
     const abortControllerRef = useRef<AbortController | null>(null);
     const pollingRecoveredRunRef = useRef<string | null>(null);
     const pendingDeltaRef = useRef("");
     const deltaFrameRef = useRef<number | null>(null);
+    const inspectorTriggerRef = useRef<HTMLButtonElement>(null);
+    const inspectorRef = useRef<HTMLElement>(null);
+    const inspectorWasOpenRef = useRef(false);
+    const [inspectorOpen, setInspectorOpen] = useState(false);
+    const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
+    const [navigationBusy, setNavigationBusy] = useState(false);
+    const [navigationError, setNavigationError] = useState<string | null>(null);
+    const draftStorageKey = workspace
+        ? `vf-playground-draft:${workspace.id}:${agentId}:${sessionId ?? "new"}`
+        : null;
+
+    useEffect(() => {
+        if (!inspectorOpen) {
+            if (inspectorWasOpenRef.current) inspectorTriggerRef.current?.focus({ preventScroll: true });
+            inspectorWasOpenRef.current = false;
+            return;
+        }
+        inspectorWasOpenRef.current = true;
+        const dialog = inspectorRef.current;
+        dialog?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                setInspectorOpen(false);
+                return;
+            }
+            if (event.key !== "Tab" || !dialog) return;
+            const items = Array.from(dialog.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), h2[tabindex='-1'], [tabindex]:not([tabindex='-1'])"));
+            if (!items.length) return;
+            if (event.shiftKey && document.activeElement === items[0]) {
+                event.preventDefault();
+                items[items.length - 1].focus();
+            } else if (!event.shiftKey && document.activeElement === items[items.length - 1]) {
+                event.preventDefault();
+                items[0].focus();
+            }
+        };
+        document.addEventListener("keydown", handleKeyDown);
+        return () => document.removeEventListener("keydown", handleKeyDown);
+    }, [inspectorOpen]);
+
+    useEffect(() => {
+        const guardInternalNavigation = (event: MouseEvent) => {
+            if (
+                !streamRunId ||
+                (status !== "RUNNING" && status !== "CANCELLING") ||
+                lastRun?.execution_mode === "async"
+            ) return;
+            const target = event.target;
+            if (!(target instanceof Element)) return;
+            const link = target.closest<HTMLAnchorElement>("a[href]");
+            if (!link || link.target === "_blank" || event.defaultPrevented) return;
+            const destination = new URL(link.href, window.location.href);
+            if (destination.origin !== window.location.origin) return;
+            if (`${destination.pathname}${destination.search}${destination.hash}` === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setNavigationError(null);
+            setPendingNavigation(`${destination.pathname}${destination.search}${destination.hash}`);
+        };
+        document.addEventListener("click", guardInternalNavigation, true);
+        return () => document.removeEventListener("click", guardInternalNavigation, true);
+    }, [lastRun?.execution_mode, status, streamRunId]);
+
+    useEffect(() => {
+        if (!draftStorageKey) return;
+        try {
+            const saved = window.sessionStorage.getItem(draftStorageKey);
+            if (saved) setComposer((current) => current || saved);
+        } catch {
+            // Storage can be unavailable in hardened browser contexts.
+        }
+    }, [draftStorageKey]);
+
+    useEffect(() => {
+        if (!supabase) return;
+        const { data } = supabase.auth.onAuthStateChange((event) => {
+            if (event !== "SIGNED_OUT") return;
+            try {
+                for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
+                    const key = window.sessionStorage.key(index);
+                    if (key?.startsWith("vf-playground-draft:")) window.sessionStorage.removeItem(key);
+                }
+            } catch {
+                // Ignore unavailable tab storage.
+            }
+        });
+        return () => data.subscription.unsubscribe();
+    }, []);
+
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        const updateHeight = () => {
+            const height = viewport?.height ?? window.innerHeight;
+            document.documentElement.style.setProperty("--vf-playground-viewport-height", `${height}px`);
+        };
+        updateHeight();
+        viewport?.addEventListener("resize", updateHeight);
+        window.addEventListener("resize", updateHeight);
+        return () => {
+            viewport?.removeEventListener("resize", updateHeight);
+            window.removeEventListener("resize", updateHeight);
+            document.documentElement.style.removeProperty("--vf-playground-viewport-height");
+        };
+    }, []);
 
     const flushDelta = useCallback(() => {
         if (!pendingDeltaRef.current) return;
@@ -1517,6 +1641,7 @@ export default function PlaygroundPage() {
                         ? "WAITING_APPROVAL"
                       : "RUNNING",
             );
+            setError(run.status === "FAILED" ? run.error?.message ?? "The run failed. Try again." : null);
             if (
                 run.execution_mode === "async" &&
                 !["COMPLETED", "FAILED", "CANCELLED"].includes(run.status)
@@ -1603,6 +1728,13 @@ export default function PlaygroundPage() {
             behavior: reduceMotion ? "auto" : "smooth",
         });
     }, [messages.length, busy, streamingText]);
+
+    useEffect(() => {
+        const field = composerRef.current;
+        if (!field) return;
+        field.style.height = "auto";
+        field.style.height = `${Math.min(field.scrollHeight, 144)}px`;
+    }, [composer]);
 
     const handleMessageListScroll = useCallback(() => {
         const element = messageListRef.current;
@@ -1712,6 +1844,7 @@ export default function PlaygroundPage() {
                     if (sessionId) {
                         void reloadMessages(sessionId);
                         void refreshSessionTraces(sessionId);
+                        void fetchSessionPage(agentId, { sort: "last_activity" }).then((page) => setSessions(page.data)).catch(() => undefined);
                     }
                     if (run.execution_mode === "async") {
                         void fetchRunPlan(run.id)
@@ -1735,7 +1868,7 @@ export default function PlaygroundPage() {
             cancelled = true;
             window.clearInterval(interval);
         };
-    }, [busy, status, streamRunId, reloadMessages, refreshSessionTraces, sessionId]);
+    }, [agentId, busy, status, streamRunId, reloadMessages, refreshSessionTraces, sessionId]);
 
     useEffect(() => {
         let cancelled = false;
@@ -1882,14 +2015,19 @@ export default function PlaygroundPage() {
             token_count: null,
             created_at: new Date().toISOString(),
         };
+        try {
+            if (draftStorageKey) window.sessionStorage.setItem(draftStorageKey, text);
+        } catch {
+            // Submission can continue when tab storage is unavailable.
+        }
         setMessages((items) => [...items, optimisticMessage]);
         setBusy(true);
         setStatus("RUNNING");
         setError(null);
+        setAmbiguousSubmission(false);
         setLastRun(null);
         setRunPlan(null);
         setApprovalRequestId(null);
-        setComposer("");
         setStreamingText("");
         setStreamRunId(null);
         setToolActivity(null);
@@ -1915,6 +2053,8 @@ export default function PlaygroundPage() {
                 );
                 void attachmentState.refresh(sessionId);
                 activeRunId = run.id;
+                try { if (draftStorageKey) window.sessionStorage.removeItem(draftStorageKey); } catch { /* optional recovery storage */ }
+                setComposer("");
                 setStreamRunId(run.id);
                 setLastRun(run);
                 setStatus(
@@ -1942,6 +2082,8 @@ export default function PlaygroundPage() {
             )) {
                 if (event.event === "run.started") {
                     activeRunId = event.data.run_id;
+                    try { if (draftStorageKey) window.sessionStorage.removeItem(draftStorageKey); } catch { /* optional recovery storage */ }
+                    setComposer("");
                     setStreamRunId(activeRunId);
                     setStatus("RUNNING");
                     void attachmentState.refresh(sessionId);
@@ -2107,6 +2249,7 @@ export default function PlaygroundPage() {
                 runId: activeRunId,
             });
             await refreshSessionTraces(sessionId);
+            void fetchSessionPage(agentId, { sort: "last_activity" }).then((page) => setSessions(page.data)).catch(() => undefined);
             // Keep any partial assistant text visible when the provider fails after
             // emitting deltas. A failed run should explain what happened without
             // making the user's response disappear behind tool activity.
@@ -2125,6 +2268,7 @@ export default function PlaygroundPage() {
             }
             setStatus("FAILED");
             if (!activeRunId) setComposer(text);
+            if (!activeRunId) setAmbiguousSubmission(true);
             // The live activity label is only meaningful while a run is active.
             // Clear it on request failures so a failed run cannot leave its
             // spinner visible beside the terminal error state.
@@ -2139,6 +2283,9 @@ export default function PlaygroundPage() {
                 // Keep the optimistic query visible if the history refresh also fails.
             }
             if (reason instanceof RuntimeApiError && reason.runId) {
+                try { if (draftStorageKey) window.sessionStorage.removeItem(draftStorageKey); } catch { /* optional recovery storage */ }
+                setComposer("");
+                setAmbiguousSubmission(false);
                 try {
                     setLastRun(await fetchRun(reason.runId));
                 } catch {
@@ -2162,6 +2309,8 @@ export default function PlaygroundPage() {
                 reason instanceof RuntimeApiError &&
                     reason.code === "SESSION_RUN_IN_PROGRESS"
                     ? "This session is still running. Wait for it to finish or start a new session."
+                    : !activeRunId && !(reason instanceof RuntimeApiError && reason.runId)
+                    ? "We could not confirm whether this run started. Your draft is saved. Check the session before resubmitting."
                     : reason instanceof Error
                     ? reason.message
                     : "The run failed. Try again.",
@@ -2169,6 +2318,84 @@ export default function PlaygroundPage() {
         } finally {
             abortControllerRef.current = null;
             setBusy(false);
+        }
+    }
+
+    async function reconcileSubmission() {
+        if (!sessionId || busy) return;
+        setBusy(true);
+        setError(null);
+        try {
+            const [history, traces] = await Promise.all([
+                fetchMessages(sessionId),
+                fetchSessionTraces(sessionId),
+            ]);
+            setMessages(history);
+            setSessionTraces(traces);
+            const runId = [...history].reverse().find((message) => message.run_id)?.run_id
+                ?? traces.find((trace) => trace.run_id)?.run_id;
+            if (runId) {
+                try { if (draftStorageKey) window.sessionStorage.removeItem(draftStorageKey); } catch { /* optional recovery storage */ }
+                setComposer("");
+                setAmbiguousSubmission(false);
+                await restoreLatestRun(history, runId);
+                router.replace(`/agents/${agentId}/playground?session_id=${sessionId}&run_id=${runId}`, { scroll: false });
+            } else {
+                setStatus("READY");
+                setAmbiguousSubmission(false);
+            }
+        } catch (reason: unknown) {
+            setError(reason instanceof Error ? reason.message : "Unable to reconcile this session.");
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function stopAndLeave() {
+        if (!pendingNavigation || !streamRunId || navigationBusy) return;
+        setNavigationBusy(true);
+        setNavigationError(null);
+        setStatus("CANCELLING");
+        setToolActivity("Stopping at a safe boundary before leaving…");
+        try {
+            await cancelRun(streamRunId);
+            for (let attempt = 0; attempt < 40; attempt += 1) {
+                const run = await fetchRun(streamRunId);
+                setLastRun(run);
+                if (run.status === "CANCELLED") {
+                    setPendingNavigation(null);
+                    router.push(pendingNavigation);
+                    return;
+                }
+                if (run.status === "FAILED" || run.status === "COMPLETED") {
+                    setStatus(run.status);
+                    setPendingNavigation(null);
+                    router.push(pendingNavigation);
+                    return;
+                }
+                await new Promise((resolve) => window.setTimeout(resolve, 500));
+            }
+            setStatus("RUNNING");
+            setNavigationError("The run has not reached a safe stop point yet. Stay here and try again shortly.");
+        } catch (reason: unknown) {
+            setStatus("RUNNING");
+            setNavigationError(reason instanceof Error ? reason.message : "Unable to stop this run.");
+        } finally {
+            setToolActivity(null);
+            setNavigationBusy(false);
+        }
+    }
+
+    function requestNavigation(destination: string) {
+        if (
+            streamRunId &&
+            (status === "RUNNING" || status === "CANCELLING") &&
+            lastRun?.execution_mode !== "async"
+        ) {
+            setNavigationError(null);
+            setPendingNavigation(destination);
+        } else {
+            router.push(destination);
         }
     }
 
@@ -2213,7 +2440,7 @@ export default function PlaygroundPage() {
                         <button
                             className="text-button"
                             type="button"
-                            onClick={() => router.push(`/agents/${agentId}`)}
+                            onClick={() => requestNavigation(`/agents/${agentId}`)}
                         >
                             <ArrowLeft size={14} aria-hidden="true" />
                             Back to agent
@@ -2261,10 +2488,11 @@ export default function PlaygroundPage() {
                         </button>
                     </div>
                 </header>
-                {error ? (
+                {error && lastRun?.status !== "FAILED" ? (
                     <div className="form-error playground-alert" role="alert">
                         <CircleAlert size={15} aria-hidden="true" />
                         {error}
+                        {ambiguousSubmission ? <button className="button secondary-button" type="button" onClick={() => void reconcileSubmission()} disabled={busy}>{busy ? "Checking…" : "Check session before resubmitting"}</button> : null}
                         {lastRun?.id && lastRun.trace_id ? (
                             <button
                                 className="text-button"
@@ -2325,11 +2553,12 @@ export default function PlaygroundPage() {
                                     </h2>
                                     <p>
                                         <code>{sessionId.slice(0, 8)}…</code> ·{" "}
-                                        {messages.length} messages
+                                        {messages.length} messages · Published v{selectedVersion.version_number}
                                     </p>
                                 </div>
+                                <button ref={inspectorTriggerRef} className="button subtle-button playground-inspector-trigger" type="button" aria-expanded={inspectorOpen} aria-controls="playground-run-details" onClick={() => setInspectorOpen(true)}><GitBranch size={14} aria-hidden="true" />Run details</button>
                                 <div className="run-status-area">
-                                    <StatusBadge status={status} />
+                                    <StatusBadge status={busy && !lastRun && !streamRunId ? "SENDING" : status} />
                                 {lastRun?.execution_mode === "async" &&
                                 (status === "RUNNING" || status === "CANCELLING") ? (
                                     <button
@@ -2352,7 +2581,7 @@ export default function PlaygroundPage() {
                                                 .catch((reason: unknown) => {
                                                     setStatus("RUNNING");
                                                     setError(
-                                                        reason instanceof Error
+                                                    reason instanceof Error
                                                             ? reason.message
                                                             : "Unable to cancel this run.",
                                                     );
@@ -2425,6 +2654,7 @@ export default function PlaygroundPage() {
                                                 key={item.message.id}
                                                 message={item.message}
                                                 agentName={agent.name}
+                                                partial={lastRun?.status === "FAILED" && lastRun.id === item.message.run_id && item.message.role === "ASSISTANT"}
                                                 tools={item.tools}
                                                 fallbackCitations={
                                                     lastRun?.id ===
@@ -2433,6 +2663,7 @@ export default function PlaygroundPage() {
                                                               ?.citations ?? [])
                                                         : []
                                                 }
+
                                                 attachments={attachmentState.items}
                                             />
                                         ) : (
@@ -2443,6 +2674,14 @@ export default function PlaygroundPage() {
                                         ),
                                     )
                                 )}
+                                {lastRun?.status === "FAILED" && lastRun.error ? (
+                                    <section className="playground-failure-card" role="alert" aria-labelledby="playground-failure-title">
+                                        <div className="playground-failure-heading"><CircleAlert size={17} aria-hidden="true" /><h3 id="playground-failure-title">Run failed</h3><StatusBadge status="FAILED" /></div>
+                                        <p>{lastRun.error.message}</p>
+                                        <div className="playground-failure-actions"><button className="button secondary-button" type="button" onClick={() => setComposer(lastRun.input.text)}>Edit and resubmit</button><button className="text-button" type="button" onClick={() => router.push(`/agents/${agentId}`)}>Review agent configuration</button>{lastRun.error.code.startsWith("GUARDRAIL") ? <button className="text-button" type="button" onClick={() => router.push("/guardrails")}>Review guardrails</button> : null}</div>
+                                        <details className="playground-failure-diagnostics"><summary>Technical diagnostics</summary><dl><div><dt>Error code</dt><dd>{lastRun.error.code}</dd></div><div><dt>Run ID</dt><dd><code>{lastRun.id}</code></dd></div><div><dt>Trace ID</dt><dd><code>{lastRun.trace_id}</code></dd></div></dl></details>
+                                    </section>
+                                ) : null}
                                 {toolActivity && (busy || status === "RUNNING" || status === "CANCELLING") ? (
                                     <div
                                         className="tool-runtime-panel tool-runtime-live"
@@ -2464,7 +2703,7 @@ export default function PlaygroundPage() {
                                     >
                                         <div className="message-meta">
                                             <span>{agent.name}</span>
-                                            <span>Now</span>
+                                            <span>{status === "FAILED" ? "Partial response" : "Now"}</span>
                                         </div>
                                         <MessageContent
                                             message={{
@@ -2523,12 +2762,22 @@ export default function PlaygroundPage() {
                                     }}
                                 >
                                     <PrimaryTextArea
+                                        ref={composerRef}
                                         className="composer-textarea"
                                         id="playground-composer"
                                         value={composer}
-                                        onChange={(event) =>
-                                            setComposer(event.target.value)
-                                        }
+                                        onChange={(event) => {
+                                            const value = event.target.value;
+                                            setComposer(value);
+                                            event.currentTarget.style.height = "auto";
+                                            event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 144)}px`;
+                                            try {
+                                                if (draftStorageKey && value) window.sessionStorage.setItem(draftStorageKey, value);
+                                                else if (draftStorageKey) window.sessionStorage.removeItem(draftStorageKey);
+                                            } catch {
+                                                // The composer remains usable without tab storage.
+                                            }
+                                        }}
                                         onKeyDown={(event) => {
                                             if (
                                                 event.key === "Enter" &&
@@ -2539,7 +2788,7 @@ export default function PlaygroundPage() {
                                             }
                                         }}
                                         placeholder="Ask your agent something…"
-                                        rows={3}
+                                        rows={2}
                                         disabled={
                                             busy ||
                                             status === "RUNNING" ||
@@ -2592,25 +2841,27 @@ export default function PlaygroundPage() {
                                 </div>
                             </div>
                         </section>
-                        <aside className="playground-side-column">
+                        {inspectorOpen ? <button className="run-details-scrim" type="button" aria-label="Close run details" onClick={() => setInspectorOpen(false)} /> : null}
+                        <aside id="playground-run-details" ref={inspectorRef} className={`playground-side-column${inspectorOpen ? " inspector-open" : ""}`} aria-label="Run details" role={inspectorOpen ? "dialog" : undefined} aria-modal={inspectorOpen ? true : undefined}>
                             <section className="panel run-details-panel" aria-label="Run details">
                                 <header className="run-details-header">
                                     <div className="run-details-title">
                                         <div>
                                             <span className="panel-kicker">Run details</span>
-                                            <h2>{lastRun ? "Execution inspector" : "Playground overview"}</h2>
+                                            <h2 tabIndex={-1}>{lastRun ? "Execution inspector" : "Playground overview"}</h2>
                                         </div>
                                         {lastRun ? <StatusBadge status={lastRun.result_status === "PARTIAL" ? "PARTIAL" : lastRun.status} /> : null}
+                                        <button className="icon-button run-details-close" type="button" aria-label="Close run details" onClick={() => setInspectorOpen(false)}><X size={16} aria-hidden="true" /></button>
                                     </div>
                                     <dl className="run-details-summary">
                                         <div><dt>Version</dt><dd>v{selectedVersion.version_number}</dd></div>
                                         <div><dt>Usage</dt><dd>{lastRun?.usage?.total_tokens?.toLocaleString() ?? "—"} tokens</dd></div>
-                                        <div><dt>Cost</dt><dd>{lastRun?.estimated_cost ?? "—"}</dd></div>
+                                        <div><dt>Cost</dt><dd>{costLabel(lastRun?.estimated_cost)}</dd></div>
                                     </dl>
-                                    <div className="run-details-nav" role="group" aria-label="Run detail views">
+                                    <div className="run-details-nav" role="group" aria-label="Run detail views" style={{ gridTemplateColumns: `repeat(${1 + (lastRun ? 1 : 0) + (lastRun?.execution_mode === "async" ? 1 : 0)}, minmax(0, 1fr))` }}>
                                         <button type="button" aria-pressed={runDetailsView === "overview"} className={runDetailsView === "overview" ? "active" : ""} onClick={() => setRunDetailsView("overview")}>Overview <span>{sessionTraces.length}</span></button>
-                                        <button type="button" aria-pressed={runDetailsView === "plan"} className={runDetailsView === "plan" ? "active" : ""} onClick={() => setRunDetailsView("plan")}>Plan{runPlan ? <span>{runPlan.tasks.filter((task) => task.status === "COMPLETED").length}/{runPlan.tasks.length}</span> : null}</button>
-                                        <button type="button" aria-pressed={runDetailsView === "artifacts"} className={runDetailsView === "artifacts" ? "active" : ""} onClick={() => setRunDetailsView("artifacts")}>Artifacts</button>
+                                        {lastRun?.execution_mode === "async" ? <button type="button" aria-pressed={runDetailsView === "plan"} className={runDetailsView === "plan" ? "active" : ""} onClick={() => setRunDetailsView("plan")}>Plan{runPlan ? <span>{runPlan.tasks.filter((task) => task.status === "COMPLETED").length}/{runPlan.tasks.length}</span> : null}</button> : null}
+                                        {lastRun ? <button type="button" aria-pressed={runDetailsView === "artifacts"} className={runDetailsView === "artifacts" ? "active" : ""} onClick={() => setRunDetailsView("artifacts")}>Artifacts</button> : null}
                                     </div>
                                 </header>
                                 <div className="run-details-content">
@@ -2891,6 +3142,9 @@ export default function PlaygroundPage() {
                         onClose={() => setTraceRunId(null)}
                     />
                 ) : null}
+                <Dialog open={pendingNavigation !== null} onClose={() => { if (!navigationBusy) setPendingNavigation(null); }} labelledBy="active-run-navigation-title" closeOnBackdrop dismissDisabled={navigationBusy} className="active-run-navigation-dialog">
+                    <section className="active-run-navigation-content"><h2 id="active-run-navigation-title">This run is still active</h2><p className="panel-copy">Stay in the Playground, or stop the run and leave after the server confirms it has reached a safe boundary.</p>{navigationError ? <p className="form-error" role="alert">{navigationError}</p> : null}<div className="active-run-navigation-actions"><button className="button secondary-button" type="button" onClick={() => setPendingNavigation(null)} disabled={navigationBusy}>Stay</button><button className="button danger-button" type="button" onClick={() => void stopAndLeave()} disabled={navigationBusy}>{navigationBusy ? "Stopping…" : "Stop and leave"}</button></div></section>
+                </Dialog>
             </div>
         </AppShell>
     );

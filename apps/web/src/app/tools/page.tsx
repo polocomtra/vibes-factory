@@ -22,6 +22,7 @@ import {
     X,
     Zap,
 } from "lucide-react";
+import Link from "next/link";
 import {
     useEffect,
     useMemo,
@@ -30,11 +31,13 @@ import {
     type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 
-import { AppShell } from "../../components/app-shell";
+import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
 import { DeleteAction } from "../../components/delete-action";
 import { PaginationControls } from "../../components/pagination-controls";
-import { apiFetch, readApiError } from "../../lib/api";
+import { PageHeader } from "../../components/primary-ui";
+import { readApiError } from "../../lib/api";
+import { useCatalogUrlState } from "../../lib/use-catalog-url-state";
 import { fetchCredentials, type Credential } from "../../lib/credentials";
 import {
     createTool,
@@ -48,7 +51,6 @@ import {
     type ToolVersionDetail,
 } from "../../lib/tools";
 
-type Workspace = { id: string; name: string; role: "OWNER" | "MEMBER" };
 type ViewMode = "grid" | "list";
 type ToolFilter = "ALL" | "BUILT_IN" | "HTTP" | "MCP";
 
@@ -123,10 +125,10 @@ function ToolCard({
 
     return (
         <article className="tool-agent-card">
-            <button
+            <Link
                 className="tool-agent-card-main"
-                type="button"
-                onClick={() => onOpen(tool)}
+                href={`/tools/${tool.id}`}
+                aria-label={`Open ${tool.name}`}
             >
                 <div className="tool-agent-card-top">
                     <span className="tool-agent-icon">{toolIcon(tool)}</span>
@@ -142,30 +144,19 @@ function ToolCard({
                 </div>
                 <div className="tool-agent-card-title">
                     <h2>{tool.name}</h2>
-                    <ToolKindBadge tool={tool} />
                 </div>
                 <p>{toolCardDescription(tool.description)}</p>
                 <div className="tool-agent-card-meta">
-                    <span>
-                        <small>Provider</small>
-                        <b>{providerLabel(tool)}</b>
-                    </span>
-                    <span>
-                        <small>Type</small>
-                        <code>{tool.type}</code>
-                    </span>
                     <span>
                         <small>Version</small>
                         <b>v{tool.latest_version_number}</b>
                     </span>
                 </div>
-            </button>
+            </Link>
             <footer>
-                <span>
-                    {tool.slug === "web_search"
-                        ? "Test available"
-                        : "Inspect schemas"}
-                </span>
+                <button className="text-button tool-card-test-action" type="button" onClick={() => onOpen(tool)}>
+                    {tool.slug === "web_search" ? "Test tool" : "Test and inspect"}
+                </button>
                 <div className="card-footer-actions">
                     <ArrowUpRight size={15} aria-hidden="true" />
                     {!tool.built_in ? (
@@ -2083,12 +2074,14 @@ function ToolDetailModal({
 }
 
 export default function ToolsPage() {
-    const [workspace, setWorkspace] = useState<Workspace | null>(null);
+    const workspace = useSelectedWorkspace();
+    const workspaceStatus = useWorkspaceLoadStatus();
     const [tools, setTools] = useState<Tool[]>([]);
-    const [search, setSearch] = useState("");
-    const [toolFilter, setToolFilter] = useState<ToolFilter>("ALL");
-    const [page, setPage] = useState(1);
-    const [pageSize, setPageSize] = useState(6);
+    const [catalog, setCatalog] = useCatalogUrlState({ q: "", filter: "ALL", page: "1", size: "6" });
+    const search = catalog.q;
+    const toolFilter = catalog.filter as ToolFilter;
+    const page = Math.max(1, Number.parseInt(catalog.page, 10) || 1);
+    const pageSize = Math.max(1, Number.parseInt(catalog.size, 10) || 6);
     const [viewMode, setViewMode] = useState<ViewMode>("grid");
     const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
     const [selectedMcpGroup, setSelectedMcpGroup] =
@@ -2103,35 +2096,11 @@ export default function ToolsPage() {
         const savedView = window.localStorage.getItem("vf-tools-view");
         if (savedView === "grid" || savedView === "list")
             setViewMode(savedView);
-        let cancelled = false;
-        void apiFetch("/v1/workspaces")
-            .then(async (response) => {
-                if (!response.ok) throw new Error(await readApiError(response));
-                const body = (await response.json()) as { data: Workspace[] };
-                const saved = window.localStorage.getItem("vf-workspace-id");
-                if (!cancelled)
-                    setWorkspace(
-                        body.data.find((item) => item.id === saved) ??
-                            body.data[0] ??
-                            null,
-                    );
-            })
-            .catch((reason: unknown) => {
-                if (!cancelled)
-                    setError(
-                        reason instanceof Error
-                            ? reason.message
-                            : "Unable to load workspaces.",
-                    );
-            });
-        return () => {
-            cancelled = true;
-        };
     }, []);
 
     useEffect(() => {
         if (!workspace) {
-            setLoading(false);
+            if (workspaceStatus !== "loading") setLoading(false);
             return;
         }
         let cancelled = false;
@@ -2154,7 +2123,7 @@ export default function ToolsPage() {
         return () => {
             cancelled = true;
         };
-    }, [workspace]);
+    }, [workspace, workspaceStatus]);
 
     const filteredTools = useMemo(() => {
         const normalized = search.trim().toLowerCase();
@@ -2203,10 +2172,6 @@ export default function ToolsPage() {
             a.name.localeCompare(b.name),
         );
     }, [filteredTools]);
-
-    useEffect(() => {
-        setPage(1);
-    }, [search, toolFilter]);
 
     const paginatedItemCount =
         toolFilter === "MCP" ? mcpGroups.length : filteredTools.length;
@@ -2270,16 +2235,7 @@ export default function ToolsPage() {
     return (
         <AppShell>
             <div className="pagination-page">
-                <div className="page-header tools-page-header">
-                    <div>
-                        <p className="eyebrow">VibesFactory / Build</p>
-                        <h1>Tools</h1>
-                        <p className="page-description">
-                            Browse, inspect and test immutable capabilities
-                            available to this workspace.
-                        </p>
-                    </div>
-                    <div className="tools-header-actions">
+                <PageHeader className="tools-page-header" title="Tools" description="Browse, inspect and test immutable capabilities available to this workspace." actions={<div className="tools-header-actions">
                         <div className="tool-page-health">
                             <span className="status-pulse" aria-hidden="true" />
                             Catalog ready
@@ -2292,8 +2248,7 @@ export default function ToolsPage() {
                             <Plus size={15} aria-hidden="true" />
                             New tool
                         </button>
-                    </div>
-                </div>
+                    </div>} />
 
                 {error ? (
                     <div className="form-error tool-alert" role="alert">
@@ -2301,7 +2256,8 @@ export default function ToolsPage() {
                         {error}
                     </div>
                 ) : null}
-                {!workspace && !loading ? (
+                {workspaceStatus === "error" ? <section className="form-error tool-alert" role="alert">Workspace information could not be loaded. Use the retry control in the application header.</section> : null}
+                {!workspace && workspaceStatus === "ready" && !loading ? (
                     <section className="panel tool-empty">
                         <Zap size={28} aria-hidden="true" />
                         <h2>Create a workspace first</h2>
@@ -2333,7 +2289,7 @@ export default function ToolsPage() {
                                 <input
                                     value={search}
                                     onChange={(event) =>
-                                        setSearch(event.target.value)
+                                        setCatalog((current) => ({ ...current, page: "1", q: event.target.value }))
                                     }
                                     placeholder="Search tools…"
                                 />
@@ -2379,7 +2335,7 @@ export default function ToolsPage() {
                                         type="button"
                                         key={value}
                                         aria-pressed={toolFilter === value}
-                                        onClick={() => setToolFilter(value)}
+                                        onClick={() => setCatalog((current) => ({ ...current, filter: value, page: "1" }))}
                                     >
                                         {label}
                                         <span>{count}</span>
@@ -2457,8 +2413,8 @@ export default function ToolsPage() {
                             page={currentPage}
                             pageSize={pageSize}
                             totalItems={paginatedItemCount}
-                            onPageChange={setPage}
-                            onPageSizeChange={setPageSize}
+                            onPageChange={(nextPage) => setCatalog((current) => ({ ...current, page: String(nextPage) }))}
+                            onPageSizeChange={(nextSize) => setCatalog((current) => ({ ...current, page: "1", size: String(nextSize) }))}
                             ariaLabel="Tools pagination"
                         />
                     </>
