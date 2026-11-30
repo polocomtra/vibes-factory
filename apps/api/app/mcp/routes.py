@@ -38,6 +38,7 @@ from .service import (
     MCPServiceError,
     catalog_status,
     create_server,
+    delete_server,
     discover_server,
     get_server,
     import_tool,
@@ -64,6 +65,16 @@ async def _response(session: AsyncSession, server: MCPServer) -> MCPServerRespon
             MCPToolCatalog.available.is_(True),
         )
     )
+    auth = (
+        server.configuration.get("auth", {})
+        if isinstance(server.configuration, dict)
+        else {}
+    )
+    has_custom_headers = bool(
+        isinstance(auth, dict)
+        and isinstance(auth.get("custom_headers"), list)
+        and auth["custom_headers"]
+    )
     return MCPServerResponse(
         id=server.id,
         workspace_id=server.workspace_id,
@@ -71,6 +82,7 @@ async def _response(session: AsyncSession, server: MCPServer) -> MCPServerRespon
         transport=server.transport,
         endpoint=server.endpoint,
         credential_id=server.credential_id,
+        credential_configured=bool(server.credential_id or has_custom_headers),
         status=server.status.value,
         connection_status=server.connection_status.value,
         protocol_version=server.protocol_version,
@@ -172,7 +184,7 @@ async def update_mcp_server_route(
 
 
 @router.delete("/mcp-servers/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def disable_mcp_server_route(
+async def delete_mcp_server_route(
     server_id: UUID,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -180,7 +192,7 @@ async def disable_mcp_server_route(
     try:
         server = await get_server(session, server_id)
         await _require_owner(session, user.id, server.workspace_id)
-        await update_server(session, server, MCPServerUpdateRequest(status="DISABLED"))
+        await delete_server(session, server)
     except MCPServiceError as exc:
         raise _error(exc) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)

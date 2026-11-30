@@ -19,6 +19,7 @@ export type MCPServer = {
   transport: "STREAMABLE_HTTP";
   endpoint: string;
   credential_id: string | null;
+  credential_configured: boolean;
   status: "ACTIVE" | "DISABLED";
   connection_status: "UNKNOWN" | "CONNECTED" | "FAILED";
   protocol_version: string | null;

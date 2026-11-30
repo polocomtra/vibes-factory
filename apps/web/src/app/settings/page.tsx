@@ -26,13 +26,13 @@ import {
     X,
     type LucideIcon,
 } from "lucide-react";
-import Link from "next/link";
 
 import { AppShell } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
 import { PrimaryTabs } from "../../components/primary-tabs";
 import { PrimarySelect, type PrimarySelectOption } from "../../components/primary-select";
 import { PrimaryTextInput } from "../../components/primary-text-field";
+import { ModelConnectionsSettingsPanel } from "../../components/model-connections-settings-panel";
 import { apiFetch, readApiError } from "../../lib/api";
 import {
     createCredential,
@@ -60,7 +60,12 @@ type WorkspaceMember = {
     created_at: string;
 };
 
-type SettingsTab = "workspace" | "members" | "model-test" | "credentials";
+type SettingsTab =
+    | "workspace"
+    | "members"
+    | "model-connections"
+    | "model-test"
+    | "credentials";
 
 const settingsTabs: Array<{
     id: SettingsTab;
@@ -79,6 +84,12 @@ const settingsTabs: Array<{
         label: "Members",
         description: "People and access",
         icon: UsersRound,
+    },
+    {
+        id: "model-connections",
+        label: "Model connections",
+        description: "Provider keys and models",
+        icon: KeyRound,
     },
     {
         id: "model-test",
@@ -628,12 +639,11 @@ export default function SettingsPage() {
                     <p className="eyebrow">VibesFactory / Workspace</p>
                     <h1>Settings</h1>
                     <p className="page-description">
-                        Manage workspace identity, team access, model testing,
-                        and encrypted credentials.
+                        Manage workspace identity, team access, model
+                        connections, model testing, and encrypted credentials.
                     </p>
                 </div>
                 <div className="settings-header-actions">
-                    <Link className="button secondary-button" href="/settings/model-connections">Model connections</Link>
                     {activeTab === "workspace" ? (
                         <button
                             ref={createWorkspaceButtonRef}
@@ -1290,6 +1300,10 @@ export default function SettingsPage() {
                             ))}
                     </div>
                 </section>
+            ) : null}
+
+            {!loading && activeTab === "model-connections" && selectedId ? (
+                <ModelConnectionsSettingsPanel />
             ) : null}
 
                 </div>

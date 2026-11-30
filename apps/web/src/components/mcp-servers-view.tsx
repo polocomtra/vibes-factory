@@ -4,6 +4,7 @@ import { PrimarySelectCompat } from "./primary-select";
 
 import {
     AlertCircle,
+    ArrowLeft,
     CheckCircle2,
     Check,
     CircleDashed,
@@ -330,6 +331,7 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
     const [panelAction, setPanelAction] = useState<PanelAction>(null);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
+    const [loadError, setLoadError] = useState("");
     const [loading, setLoading] = useState(true);
     const [formError, setFormError] = useState("");
     const [form, setForm] = useState({
@@ -354,9 +356,12 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
     );
     const [attachAgent, setAttachAgent] = useState("");
 
-    const load = useCallback(async () => {
-        setError("");
-        setLoading(true);
+    const load = useCallback(async (quiet = false) => {
+        if (!quiet) {
+            setError("");
+            setLoadError("");
+            setLoading(true);
+        }
         try {
             if (!workspace) {
                 setServers([]);
@@ -388,14 +393,20 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                 );
             }
         } catch (loadError) {
-            setServers([]);
-            setError(
+            if (!quiet) setServers([]);
+            const detail =
                 loadError instanceof Error
                     ? loadError.message
-                    : "Unable to load MCP servers.",
-            );
+                    : "Unable to load MCP servers.";
+            if (quiet) {
+                setMessage(
+                    `Action completed, but the server list could not refresh: ${detail}`,
+                );
+            } else {
+                setLoadError(detail);
+            }
         } finally {
-            setLoading(false);
+            if (!quiet) setLoading(false);
         }
     }, [workspace]);
 
@@ -432,6 +443,30 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
             ),
         [tools, search],
     );
+    const importedTools = filteredTools.filter(
+        (tool) =>
+            tool.status === "IMPORTED" ||
+            Boolean(tool.latest_imported_tool_version_id),
+    );
+    const otherTools = filteredTools.filter(
+        (tool) =>
+            tool.status !== "IMPORTED" &&
+            !tool.latest_imported_tool_version_id,
+    );
+    const toolGroups = [
+        {
+            id: "imported",
+            title: "Imported tools",
+            description: "Already added to the VibesFactory tool catalog.",
+            tools: importedTools,
+        },
+        {
+            id: "other",
+            title: "Other discovered tools",
+            description: "Discovered from this server and not yet imported.",
+            tools: otherTools,
+        },
+    ].filter((group) => group.tools.length > 0);
 
     async function runServerAction(
         action: "test" | "discover",
@@ -445,6 +480,15 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
         try {
             if (action === "test") {
                 const result = await testMCPServer(server.id);
+                setSelectedServer((current) =>
+                    current?.id === server.id
+                        ? {
+                              ...current,
+                              connection_status: result.status,
+                              last_tested_at: new Date().toISOString(),
+                          }
+                        : current,
+                );
                 setMessage(
                     result.status === "CONNECTED"
                         ? `Connected in ${result.latency_ms}ms.`
@@ -457,13 +501,14 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                 setTools(result.tools);
                 setSelectedServer({
                     ...server,
+                    tool_count: result.tools.length,
                     last_discovered_at: new Date().toISOString(),
                 });
                 setMessage(
                     `Discovery complete: ${result.added} added, ${result.updated} updated, ${result.removed} removed.`,
                 );
             }
-            await load();
+            await load(true);
         } catch (actionError) {
             setError(
                 actionError instanceof Error
@@ -571,7 +616,7 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                 ? await updateMCPServer(editingServer.id, input)
                 : await createMCPServer(workspace.id, input);
             const result = await testMCPServer(server.id);
-            await load();
+            await load(true);
             if (result.status === "FAILED") {
                 setEditingServer(server);
                 setSelectedServer(server);
@@ -797,21 +842,96 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
         (currentPage - 1) * pageSize,
         currentPage * pageSize,
     );
+    const routeServer = servers.find((server) => server.id === initialServerId);
+    const detailServer =
+        selectedServer?.id === initialServerId
+            ? selectedServer
+            : routeServer ?? selectedServer;
 
     return (
         <AppShell>
             <div className="pagination-page mcp-page">
-                <PageHeader className="mcp-page-header" title="MCP Servers" description="Connect trusted Model Context Protocol servers and promote their tools into immutable agent capabilities." actions={<button
-                        className="button primary-button"
-                        type="button"
-                        onClick={() => {
-                            setEditingServer(null);
-                            resetServerForm();
-                            setModal("create");
-                        }}
+                <PageHeader
+                    className="mcp-page-header"
+                    title={
+                        initialServerId
+                            ? detailServer?.name ?? "MCP server details"
+                            : "MCP Servers"
+                    }
+                    description={
+                        initialServerId
+                            ? detailServer?.endpoint ??
+                              "Inspect this server, test its connection, and manage its discovered tools."
+                            : "Connect trusted Model Context Protocol servers and promote their tools into immutable agent capabilities."
+                    }
+                    actions={
+                        initialServerId ? (
+                            <button
+                                className="button secondary-button"
+                                type="button"
+                                onClick={closeServerDetail}
+                            >
+                                <ArrowLeft size={15} aria-hidden="true" />
+                                All MCP servers
+                            </button>
+                        ) : (
+                            <button
+                                className="button primary-button"
+                                type="button"
+                                onClick={() => {
+                                    setEditingServer(null);
+                                    resetServerForm();
+                                    setModal("create");
+                                }}
+                            >
+                                <Plus size={16} aria-hidden="true" /> Add MCP server
+                            </button>
+                        )
+                    }
+                />
+
+                {initialServerId && detailServer ? (
+                    <section
+                        className="panel mcp-detail-summary"
+                        aria-label="Server overview"
                     >
-                        <Plus size={16} aria-hidden="true" /> Add MCP server
-                    </button>} />
+                        <div className="mcp-detail-summary-status">
+                            <span className="panel-kicker">CONNECTION</span>
+                            <span
+                                className={`status-badge ${statusCopy(detailServer).className}`}
+                            >
+                                <span />
+                                {statusCopy(detailServer).label}
+                            </span>
+                        </div>
+                        <div>
+                            <small>Transport</small>
+                            <strong>Streamable HTTP</strong>
+                        </div>
+                        <div>
+                            <small>Discovered tools</small>
+                            <strong>{detailServer.tool_count}</strong>
+                        </div>
+                        <div>
+                            <small>Credential</small>
+                            <strong>
+                                {detailServer.credential_configured
+                                    ? "Configured"
+                                    : "None"}
+                            </strong>
+                        </div>
+                        <div>
+                            <small>Last discovery</small>
+                            <strong>
+                                {detailServer.last_discovered_at
+                                    ? new Date(
+                                          detailServer.last_discovered_at,
+                                      ).toLocaleString()
+                                    : "Not run"}
+                            </strong>
+                        </div>
+                    </section>
+                ) : null}
 
                 {message ? (
                     <div
@@ -827,7 +947,7 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                         <AlertCircle size={16} aria-hidden="true" /> {error}
                     </div>
                 ) : null}
-                {initialServerId && !loading && !error && !servers.some((server) => server.id === initialServerId) ? (
+                {initialServerId && workspaceStatus === "ready" && !loading && !error && !loadError && !servers.some((server) => server.id === initialServerId) ? (
                     <section className="panel agent-empty-state" role="alert">
                         <h2>MCP server not found</h2>
                         <p className="panel-copy">This server may have been removed or may not be available in the selected workspace.</p>
@@ -835,7 +955,27 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                     </section>
                 ) : null}
 
-                <section className="mcp-server-grid" aria-label="MCP servers" aria-busy={workspaceStatus === "loading" || loading}>
+                {initialServerId && (loading || workspaceStatus === "loading") ? (
+                    <div className="panel mcp-detail-page-state" role="status" aria-live="polite">
+                        <LoaderCircle size={20} className="spin" aria-hidden="true" />
+                        Loading server details and discovered tools…
+                    </div>
+                ) : null}
+
+                {initialServerId && !loading && (loadError || workspaceStatus === "error") ? (
+                    <div className="panel mcp-detail-page-state" role="alert">
+                        <AlertCircle size={20} aria-hidden="true" />
+                        <div>
+                            <strong>Server details are unavailable</strong>
+                            <p>{loadError || "The selected workspace could not be loaded."}</p>
+                        </div>
+                        <button className="button secondary-button" type="button" onClick={() => void load()}>
+                            Retry
+                        </button>
+                    </div>
+                ) : null}
+
+                {!initialServerId ? <section className="mcp-server-grid" aria-label="MCP servers" aria-busy={workspaceStatus === "loading" || loading}>
                     {workspaceStatus === "loading" || loading ? (
                         <div className="mcp-empty-state" role="status" aria-live="polite">
                             <LoaderCircle size={24} className="spin" aria-hidden="true" />
@@ -854,11 +994,11 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                             <h2>Select a workspace</h2>
                             <p>MCP servers belong to a workspace. Choose one to view or create servers.</p>
                         </div>
-                    ) : error ? (
+                    ) : loadError ? (
                         <div className="mcp-empty-state" role="alert">
                             <AlertCircle size={24} aria-hidden="true" />
                             <h2>Could not load MCP servers</h2>
-                            <p>{error}</p>
+                            <p>{loadError}</p>
                             <button className="button secondary-button" type="button" onClick={() => void load()}>
                                 Retry
                             </button>
@@ -933,7 +1073,7 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                                                 <span>
                                                     <small>Credential</small>
                                                     <b>
-                                                        {server.credential_id ? (
+                                                        {server.credential_configured ? (
                                                             <>
                                                                 <KeyRound
                                                                     size={12}
@@ -1025,36 +1165,42 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                             );
                         })
                     )}
-                </section>
-                <PaginationControls
+                </section> : null}
+                {!initialServerId ? <PaginationControls
                     page={currentPage}
                     pageSize={pageSize}
                     totalItems={servers.length}
                     onPageChange={(nextPage) => setCatalog((current) => ({ ...current, page: String(nextPage) }))}
                     onPageSizeChange={(nextSize) => setCatalog((current) => ({ ...current, page: "1", size: String(nextSize) }))}
                     ariaLabel="MCP servers pagination"
-                />
+                /> : null}
 
                 {selectedServer ? (
-                    <aside
-                        className="mcp-detail-panel"
+                    <section
+                        className={`mcp-detail-panel${initialServerId ? " mcp-detail-page-panel" : ""}`}
                         aria-label={`${selectedServer.name} details`}
                     >
                         <div className="mcp-detail-header">
                             <div>
                                 <span className="panel-kicker">
-                                    SERVER DETAIL
+                                    {initialServerId ? "SERVER TOOLS" : "SERVER DETAIL"}
                                 </span>
-                                <h2>{selectedServer.name}</h2>
+                                <h2>
+                                    {initialServerId
+                                        ? "Discover and import tools"
+                                        : selectedServer.name}
+                                </h2>
                             </div>
-                            <button
-                                className="icon-button"
-                                type="button"
-                                aria-label="Close server details"
-                                onClick={closeServerDetail}
-                            >
-                                <X size={18} aria-hidden="true" />
-                            </button>
+                            {!initialServerId ? (
+                                <button
+                                    className="icon-button"
+                                    type="button"
+                                    aria-label="Close server details"
+                                    onClick={closeServerDetail}
+                                >
+                                    <X size={18} aria-hidden="true" />
+                                </button>
+                            ) : null}
                         </div>
                         <div className="mcp-detail-actions">
                             <button
@@ -1213,27 +1359,47 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                                         size={20}
                                         aria-hidden="true"
                                     />{" "}
-                                    Run discovery to load tools.
+                                    {search.trim()
+                                        ? "No tools match this search."
+                                        : "Run discovery to load tools."}
                                 </div>
                             ) : (
-                                filteredTools.map((tool) => {
-                                    const fullDescription =
-                                        tool.description?.trim() ||
-                                        "No description provided by the server.";
-                                    const isLongDescription =
-                                        fullDescription.length > 100;
-                                    const isExpanded = expandedDescriptions.has(
-                                        tool.id,
-                                    );
-                                    const visibleDescription =
-                                        isExpanded || !isLongDescription
-                                            ? fullDescription
-                                            : `${fullDescription.slice(0, 100).trimEnd()}...`;
-                                    return (
-                                        <div
-                                            className="mcp-tool-row"
-                                            key={tool.id}
-                                        >
+                                toolGroups.map((group) => (
+                                    <section
+                                        className="mcp-tool-group"
+                                        key={group.id}
+                                        aria-labelledby={`mcp-tool-group-${group.id}`}
+                                    >
+                                        <div className="mcp-tool-group-heading">
+                                            <div>
+                                                <h3 id={`mcp-tool-group-${group.id}`}>
+                                                    {group.title}
+                                                </h3>
+                                                <p>{group.description}</p>
+                                            </div>
+                                            <span className="mcp-tool-group-count">
+                                                {group.tools.length}
+                                            </span>
+                                        </div>
+                                        <div className="mcp-tool-group-list">
+                                            {group.tools.map((tool) => {
+                                                const fullDescription =
+                                                    tool.description?.trim() ||
+                                                    "No description provided by the server.";
+                                                const isLongDescription =
+                                                    fullDescription.length > 100;
+                                                const isExpanded = expandedDescriptions.has(
+                                                    tool.id,
+                                                );
+                                                const visibleDescription =
+                                                    isExpanded || !isLongDescription
+                                                        ? fullDescription
+                                                        : `${fullDescription.slice(0, 100).trimEnd()}...`;
+                                                return (
+                                                    <div
+                                                        className="mcp-tool-row"
+                                                        key={tool.id}
+                                                    >
                                             <div className="mcp-tool-row-copy">
                                                 <div className="mcp-tool-title">
                                                     <strong>
@@ -1392,12 +1558,15 @@ export default function MCPServersView({ initialServerId }: { initialServerId?: 
                                                     </>
                                                 ) : null}
                                             </div>
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
-                                    );
-                                })
+                                    </section>
+                                ))
                             )}
                         </div>
-                    </aside>
+                    </section>
                 ) : null}
 
                 <Dialog open={Boolean(modal)} onClose={() => setModal(null)} dismissDisabled={Boolean(busy)} closeOnBackdrop className="legacy-modal-host" labelledBy="mcp-modal-title">

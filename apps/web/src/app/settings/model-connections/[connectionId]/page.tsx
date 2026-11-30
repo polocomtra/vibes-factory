@@ -70,12 +70,12 @@ function ConnectionDetail() {
   async function revoke() {
     if (!window.confirm("Revoke this connection? Published agents that use it will stop running.")) return;
     setBusy(true); setError(null);
-    try { await revokeModelConnection(connectionId); router.push("/settings/model-connections"); }
+    try { await revokeModelConnection(connectionId); router.push("/settings?tab=model-connections"); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to revoke connection."); setBusy(false); }
   }
 
   return <>
-    <div className="page-header"><div><Link className="text-button" href="/settings/model-connections"><ArrowLeft size={14} aria-hidden="true" />Model</Link><p className="eyebrow">VibesFactory / Settings</p><h1>{connection?.name ?? "Model"}</h1><p className="page-description">Manage this provider key and test access to its models.</p></div>{connection ? <span className={`status-badge ${connection.status === "ACTIVE" ? "success" : "muted"}`}>{connection.status}</span> : null}</div>
+    <div className="page-header"><div><Link className="text-button" href="/settings?tab=model-connections"><ArrowLeft size={14} aria-hidden="true" />Model connections</Link><p className="eyebrow">VibesFactory / Settings</p><h1>{connection?.name ?? "Model"}</h1><p className="page-description">Manage this provider key and test access to its models.</p></div>{connection ? <span className={`status-badge ${connection.status === "ACTIVE" ? "success" : "muted"}`}>{connection.status}</span> : null}</div>
     {loading ? <div className="panel agent-state"><LoaderCircle className="spin" size={16} aria-hidden="true" />Loading model…</div> : null}
     {!loading && error && !connection ? <div className="panel form-error" role="alert">{error}</div> : null}
     {!loading && connection ? <div className="agent-detail-layout">

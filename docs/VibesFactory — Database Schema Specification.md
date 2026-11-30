@@ -1081,9 +1081,12 @@ table and workspace/time index.
 
 Additional Phase 8 health fields are `connection_status`, `protocol_version`,
 `server_info`, `capabilities`, `last_error_code`, `last_tested_at` and
-`last_discovered_at`. `status` is `ACTIVE` or `DISABLED`; deletion is a
-soft-disable operation. MCP ToolVersions also carry a nullable relational
-`mcp_server_id` so workspace and lifecycle checks do not rely only on JSONB.
+`last_discovered_at`. `status` is `ACTIVE` or `DISABLED`; DELETE permanently
+removes the server and cascades its discovery catalog. Imported Tools are
+archived, while immutable MCP ToolVersions keep their snapshots and have the
+nullable relational `mcp_server_id` cleared by `ON DELETE SET NULL`. This keeps
+published AgentVersion bindings and historical traces intact while preventing
+new drafts from selecting tools whose source server was deleted.
 
 Transport examples:
 

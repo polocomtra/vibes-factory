@@ -4,10 +4,7 @@ import { useParams } from "next/navigation";
 
 import MCPServersView from "../../../components/mcp-servers-view";
 
-/**
- * Detail URLs are kept stable for deep links; the responsive detail panel is
- * rendered by the shared MCP server surface.
- */
+/** Render a full server detail page at a stable, addressable URL. */
 export default function MCPServerDetailPage() {
   const params = useParams<{ mcpServerId: string }>();
   return <MCPServersView initialServerId={params.mcpServerId} />;

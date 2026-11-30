@@ -3831,6 +3831,47 @@
     border: 1px solid var(--border-default);
     border-radius: 8px;
 }
+.mcp-tool-group + .mcp-tool-group {
+    border-top: 1px solid var(--border-default);
+}
+.mcp-tool-group-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 13px 15px;
+    background: var(--surface-secondary);
+}
+.mcp-tool-group-heading h3 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 650;
+}
+.mcp-tool-group-heading p {
+    margin: 4px 0 0;
+    color: var(--text-tertiary);
+    font-size: 12px;
+    line-height: 1.4;
+}
+.mcp-tool-group-count {
+    display: grid;
+    min-width: 28px;
+    height: 28px;
+    flex: 0 0 auto;
+    place-items: center;
+    padding-inline: 6px;
+    border: 1px solid var(--border-default);
+    border-radius: 999px;
+    color: var(--text-secondary);
+    background: var(--surface-primary);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 12px;
+    font-weight: 650;
+}
+.mcp-tool-group-list .mcp-tool-row:first-child {
+    border-top: 1px solid var(--border-default);
+}
 .mcp-tool-row {
     display: flex;
     align-items: center;
@@ -5301,9 +5342,9 @@ a:focus-visible,
     height: 38px;
 }
 .collapsed .brand-logo {
-    object-fit: cover;
-    object-position: 10% center;
-    transform: scale(1.8);
+    object-fit: contain;
+    object-position: center;
+    transform: none;
 }
 .workspace-switcher {
     position: relative;
@@ -6507,9 +6548,9 @@ th:first-child {
         height: 38px;
     }
     .brand-logo {
-        object-fit: cover;
-        object-position: 10% center;
-        transform: scale(1.8);
+        object-fit: contain;
+        object-position: center;
+        transform: none;
     }
     .workspace-switcher {
         justify-content: center;
@@ -7891,6 +7932,24 @@ th:first-child {
     gap: 10px;
     color: var(--text-secondary);
 }
+.model-connections-empty-state h3,
+.model-connections-empty-state p {
+    margin: 0;
+}
+.model-connections-state {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border-default));
+    border-radius: 8px;
+    color: var(--error);
+    background: color-mix(in srgb, var(--error) 7%, var(--surface-secondary));
+}
+.model-connections-state p {
+    margin: 0;
+}
 .settings-section-panel {
     min-width: 0;
     padding: 22px;
@@ -8707,6 +8766,7 @@ th:first-child {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     margin-top: 20px;
+    margin-bottom: 12px;
 }
 .publish-summary span {
     display: flex;
@@ -8738,6 +8798,9 @@ th:first-child {
     color: var(--text-secondary);
     font-size: 14px;
     font-weight: 600;
+}
+.publish-note-field + .field-helper {
+    margin-top: 10px;
 }
 .publish-note-field textarea {
     width: 100%;
@@ -13937,6 +14000,60 @@ body.trace-modal-open .runtime-shell .playground-side-column > .panel {
     margin: 0 0 17px;
     line-height: 1.55;
 }
+.agent-tool-search-row {
+    margin: 0 0 12px;
+}
+.agent-tool-search {
+    display: flex;
+    min-height: 42px;
+    align-items: center;
+    gap: 9px;
+    padding: 0 11px;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    color: var(--text-tertiary);
+    background: var(--surface-input);
+}
+.agent-tool-search:focus-within {
+    border-color: var(--brand-primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 20%, transparent);
+}
+.agent-tool-search > svg {
+    flex: 0 0 auto;
+}
+.agent-tool-search .primary-text-input {
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.agent-tool-search .primary-text-input:focus-visible {
+    outline: 0;
+}
+.agent-tool-search .primary-text-input::-webkit-search-cancel-button {
+    display: none;
+}
+.agent-tool-search-clear {
+    display: inline-grid;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    background: transparent;
+    cursor: pointer;
+}
+.agent-tool-search-clear:hover {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+}
+.agent-tool-search-clear:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+}
 .agent-tool-filters {
     display: flex;
     align-items: center;
@@ -14019,12 +14136,25 @@ body.trace-modal-open .runtime-shell .playground-side-column > .panel {
     background: var(--surface-secondary);
 }
 .agent-tools-filter-empty {
+    display: flex;
+    min-height: 150px;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 7px;
     padding: 28px 16px;
     border: 1px dashed var(--border-default);
     border-radius: 8px;
     color: var(--text-tertiary);
     font-size: 14px;
     text-align: center;
+}
+.agent-tools-filter-empty strong {
+    color: var(--text-primary);
+    font-size: 15px;
+}
+.agent-tools-filter-empty .button {
+    margin-top: 7px;
 }
 .agent-tool-switch-row {
     cursor: pointer;
@@ -14039,7 +14169,7 @@ body.trace-modal-open .runtime-shell .playground-side-column > .panel {
     gap: 9px;
     margin-left: auto;
 }
-.tool-switch-status > span:first-child {
+.tool-switch-status:not(.tool-switch-status-icon-only) > span:first-child {
     min-width: 51px;
     color: var(--text-tertiary);
     font-family: "JetBrains Mono", monospace;
@@ -17817,4 +17947,95 @@ pre[tabindex="0"]:focus-visible {
   .dashboard-v2-recent .panel-heading { flex-direction: column; }
   .monitoring-trace-drilldown { padding: 14px; }
   .monitoring-trace-drilldown .monitoring-chart-heading { flex-direction: column; }
+}
+
+/* MCP server detail route uses the tool workspace as its main page content. */
+.mcp-detail-page .mcp-page-header p {
+    color: var(--text-secondary);
+    font: 14px/1.5 "JetBrains Mono", monospace;
+    overflow-wrap: anywhere;
+}
+.mcp-detail-summary {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center;
+    gap: 16px;
+    padding: 16px 18px;
+}
+.mcp-detail-summary > div {
+    display: grid;
+    min-width: 0;
+    gap: 5px;
+}
+.mcp-detail-summary small {
+    color: var(--text-tertiary);
+    font-size: 12px;
+}
+.mcp-detail-summary strong {
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mcp-detail-summary-status .panel-kicker {
+    margin: 0;
+}
+.mcp-detail-summary-status .status-badge {
+    justify-self: start;
+    width: fit-content;
+}
+.mcp-detail-page-state {
+    display: flex;
+    min-height: 180px;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px;
+    color: var(--text-secondary);
+}
+.mcp-detail-page-state > div {
+    display: grid;
+    gap: 4px;
+}
+.mcp-detail-page-state p {
+    margin: 0;
+    color: var(--text-tertiary);
+}
+.mcp-detail-panel.mcp-detail-page-panel {
+    position: static;
+    inset: auto;
+    width: 100%;
+    min-height: 620px;
+    overflow: visible;
+    grid-template-rows: auto auto auto minmax(360px, 1fr);
+    padding: 22px;
+    border-color: var(--border-default);
+    background: var(--surface-primary);
+    box-shadow: var(--shadow-card);
+}
+.mcp-detail-page-panel .mcp-tool-list {
+    min-height: 320px;
+    max-height: min(68vh, 720px);
+}
+@media (max-width: 760px) {
+    .mcp-detail-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        padding: 14px;
+    }
+    .mcp-detail-panel.mcp-detail-page-panel {
+        min-height: 0;
+        grid-template-rows: auto auto auto minmax(280px, 1fr);
+        gap: 14px;
+        padding: 16px;
+    }
+    .mcp-detail-page-panel .mcp-tool-list {
+        min-height: 280px;
+        max-height: 68vh;
+    }
+    .mcp-detail-page-state {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
 }

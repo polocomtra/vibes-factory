@@ -10,8 +10,8 @@ from apps.api.app.mcp.executor import MCPToolExecutor
 from apps.api.app.mcp.manager import MCPManager
 from apps.api.app.mcp.network import MCPNetworkPolicyError, validate_endpoint
 from apps.api.app.mcp.schemas import MCPAuthConfig, MCPServerCreateRequest
-from apps.api.app.mcp.service import _auth_dict
-from apps.api.app.models import MCPServerStatus, ToolType
+from apps.api.app.mcp.service import _auth_dict, delete_server
+from apps.api.app.models import MCPServerStatus, ToolStatus, ToolType
 from apps.api.app.tools.contracts import ToolExecutionContext
 from apps.api.app.tools.pipeline import ToolExecutionPipeline
 
@@ -134,6 +134,37 @@ def test_auth_snapshot_serializes_custom_credential_ids_for_jsonb() -> None:
         )
     )
     assert snapshot["custom_headers"][0]["credential_id"] == str(credential_id)
+
+
+@pytest.mark.asyncio
+async def test_deleting_server_archives_imported_tools_and_deletes_server() -> None:
+    server = SimpleNamespace(id=uuid4())
+
+    class DeleteSession:
+        def __init__(self) -> None:
+            self.statements = []
+            self.deleted = None
+            self.committed = False
+
+        async def execute(self, statement) -> None:
+            self.statements.append(statement)
+
+        async def delete(self, instance) -> None:
+            self.deleted = instance
+
+        async def commit(self) -> None:
+            self.committed = True
+
+    session = DeleteSession()
+    await delete_server(session, server)
+
+    assert session.deleted is server
+    assert session.committed is True
+    assert len(session.statements) == 1
+    compiled = session.statements[0].compile()
+    assert "mcp_server_id" in str(compiled)
+    assert "ARCHIVED" in str(compiled.params.values())
+    assert ToolStatus.ARCHIVED.value == "ARCHIVED"
 
 
 @pytest.mark.asyncio

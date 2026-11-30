@@ -5,7 +5,7 @@ from time import monotonic
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -18,6 +18,7 @@ from ..models import (
     MCPToolCatalog,
     Tool,
     ToolRiskLevel,
+    ToolStatus,
     ToolType,
     ToolVersion,
 )
@@ -248,6 +249,26 @@ async def update_server(
     await session.commit()
     await session.refresh(server)
     return server
+
+
+async def delete_server(session: AsyncSession, server: MCPServer) -> None:
+    """Permanently remove a server and hide its imported tools.
+
+    MCP ToolVersions are immutable and may be referenced by published agent
+    versions or traces. Keep those snapshots for historical integrity, clear
+    their optional server relationship through the database FK, and archive
+    the corresponding tools so they cannot be selected for new drafts.
+    """
+    imported_tool_ids = select(ToolVersion.tool_id).where(
+        ToolVersion.mcp_server_id == server.id
+    )
+    await session.execute(
+        update(Tool)
+        .where(Tool.id.in_(imported_tool_ids))
+        .values(status=ToolStatus.ARCHIVED)
+    )
+    await session.delete(server)
+    await session.commit()
 
 
 async def _credential(

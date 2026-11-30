@@ -17,7 +17,6 @@ import {
     GitBranch,
     FlaskConical,
     LayoutDashboard,
-    KeyRound,
     LogOut,
     Menu,
     Moon,
@@ -90,7 +89,6 @@ const navItems: NavItem[] = [
     { label: "Traces", icon: Radio, group: "Operate", href: "/traces" },
     { label: "Monitoring", icon: Activity, group: "Operate", href: "/monitoring" },
     { label: "Evaluations", icon: FlaskConical, group: "Evaluate", href: "/evaluations" },
-    { label: "Model connections", icon: KeyRound, group: "System", href: "/settings/model-connections" },
     { label: "Settings", icon: Settings, group: "System", href: "/settings" },
 ];
 
@@ -150,11 +148,15 @@ function BrandLockup({ collapsed = false }: { collapsed?: boolean }) {
         >
             <div className="brand-image-frame">
                 <Image
-                    src="/assets/images/VibesFactory-logo.png"
+                    src={
+                        collapsed
+                            ? "/assets/images/VibesFactory-favicon.png"
+                            : "/assets/images/VibesFactory-logo.png"
+                    }
                     alt="VibesFactory"
                     fill
                     priority
-                    sizes="190px"
+                    sizes={collapsed ? "38px" : "190px"}
                     className="brand-logo"
                 />
             </div>
@@ -506,12 +508,8 @@ function ConsoleShell({ children }: { children: React.ReactNode }) {
             return "Deployments";
         if (path === "/mcp-servers" || path.startsWith("/mcp-servers/"))
             return "MCP Servers";
-        if (
-            path === "/settings/model-connections" ||
-            path.startsWith("/settings/model-connections/")
-        )
-            return "Model connections";
-        if (path === "/settings") return "Settings";
+        if (path === "/settings" || path.startsWith("/settings/"))
+            return "Settings";
         return "Dashboard";
     };
     const [activeItem, setActiveItem] = useState(getActiveItem(pathname));

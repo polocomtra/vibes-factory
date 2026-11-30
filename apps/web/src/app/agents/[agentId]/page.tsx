@@ -15,6 +15,7 @@ import {
   FlaskConical,
   Network,
   Play,
+  Search,
   Save,
   ShieldCheck,
   Sparkles,
@@ -134,7 +135,7 @@ function initialDraft(): AgentDraft {
   };
 }
 
-type ToolFilter = "ALL" | "BUILT_IN" | "HTTP" | "MCP";
+type ToolFilter = "ALL" | "ENABLED" | "BUILT_IN" | "HTTP" | "MCP";
 const agentTabs = ["overview", "instructions", "model", "tools", "knowledge", "memory", "guardrails", "agents", "versions"] as const;
 type AgentTab = typeof agentTabs[number];
 
@@ -199,6 +200,7 @@ export default function AgentDetailPage() {
   const [guardrailPolicies, setGuardrailPolicies] = useState<GuardrailPolicy[]>([]);
   const [guardrailVersions, setGuardrailVersions] = useState<Record<string, GuardrailVersion[]>>({});
   const [toolFilter, setToolFilter] = useState<ToolFilter>("ALL");
+  const [toolSearch, setToolSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"save" | "publish" | "metadata" | "validate" | "model-test" | null>(
     null,
@@ -753,15 +755,34 @@ export default function AgentDetailPage() {
   const hasLocalDraftChanges = dirty || toolBindingsDirty;
   const identityDetailsDirty = Boolean(agent && (name.trim() !== agent.name || description !== (agent.description ?? "")));
 
+  const normalizedToolSearch = toolSearch.trim().toLocaleLowerCase();
   const visibleCatalogTools = catalogTools.filter((tool) => {
-    if (toolFilter === "ALL") return true;
-    if (toolFilter === "BUILT_IN") return tool.built_in;
-    if (toolFilter === "HTTP") return !tool.built_in && tool.type === "HTTP";
-    return tool.type === "MCP";
+    const matchesType =
+      toolFilter === "ALL" ||
+      (toolFilter === "ENABLED" &&
+        Boolean(
+          tool.versions[0] &&
+            pendingToolVersionIds.has(tool.versions[0].id),
+        )) ||
+      (toolFilter === "BUILT_IN" && tool.built_in) ||
+      (toolFilter === "HTTP" && !tool.built_in && tool.type === "HTTP") ||
+      (toolFilter === "MCP" && tool.type === "MCP");
+    const matchesSearch =
+      !normalizedToolSearch ||
+      `${tool.name} ${tool.slug} ${tool.description}`
+        .toLocaleLowerCase()
+        .includes(normalizedToolSearch);
+    return matchesType && matchesSearch;
   });
+
+  const enabledToolCount = catalogTools.filter((tool) => {
+    const version = tool.versions[0];
+    return Boolean(version && pendingToolVersionIds.has(version.id));
+  }).length;
 
   const toolFilterOptions: Array<[ToolFilter, string, number]> = [
     ["ALL", "All", catalogTools.length],
+    ["ENABLED", "Enabled", enabledToolCount],
     [
       "BUILT_IN",
       "Built-in",
@@ -1150,10 +1171,33 @@ export default function AgentDetailPage() {
             action. Enabled tools become runtime-available only after publishing
             a new agent version.
           </p>
+          <div className="agent-tool-search-row">
+            <label className="agent-tool-search" htmlFor="agent-tool-search">
+              <Search size={16} aria-hidden="true" />
+              <PrimaryTextInput
+                id="agent-tool-search"
+                type="search"
+                value={toolSearch}
+                onChange={(event) => setToolSearch(event.target.value)}
+                placeholder="Search tools by name or description"
+                aria-label="Search tools by name or description"
+              />
+              {toolSearch ? (
+                <button
+                  className="agent-tool-search-clear"
+                  type="button"
+                  onClick={() => setToolSearch("")}
+                  aria-label="Clear tool search"
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              ) : null}
+            </label>
+          </div>
           <div
             className="agent-tool-filters"
             role="group"
-            aria-label="Filter tools by type"
+            aria-label="Filter tools by category"
           >
             {toolFilterOptions.map(([value, label, count]) => (
               <button
@@ -1171,7 +1215,24 @@ export default function AgentDetailPage() {
           <div className="agent-tool-list">
             {visibleCatalogTools.length === 0 ? (
               <div className="agent-tools-filter-empty">
-                No tools match this filter.
+                <strong>No tools found</strong>
+                <span>
+                  {normalizedToolSearch || toolFilter !== "ALL"
+                    ? "Try a different search or clear your filters."
+                    : "Refresh the catalog to load available tools."}
+                </span>
+                {normalizedToolSearch || toolFilter !== "ALL" ? (
+                  <button
+                    className="button secondary-button"
+                    type="button"
+                    onClick={() => {
+                      setToolSearch("");
+                      setToolFilter("ALL");
+                    }}
+                  >
+                    Clear search and filters
+                  </button>
+                ) : null}
               </div>
             ) : null}
             {visibleCatalogTools.map((tool) => {
@@ -1198,8 +1259,7 @@ export default function AgentDetailPage() {
                     {kind.icon}
                     {kind.label}
                   </span>
-                  <span className="tool-switch-status">
-                    <span>{enabled ? "Enabled" : "Disabled"}</span>
+                  <span className="tool-switch-status tool-switch-status-icon-only">
                     <span className="tool-switch">
                       <input
                         type="checkbox"

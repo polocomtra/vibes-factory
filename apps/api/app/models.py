@@ -573,7 +573,7 @@ class ToolVersion(Base):
     )
     mcp_server_id: Mapped[UUID | None] = mapped_column(
         PostgreSQLUUID(as_uuid=True),
-        ForeignKey("mcp_servers.id", ondelete="RESTRICT"),
+        ForeignKey("mcp_servers.id", ondelete="SET NULL"),
         nullable=True,
     )
     version_number: Mapped[int] = mapped_column(Integer, nullable=False)

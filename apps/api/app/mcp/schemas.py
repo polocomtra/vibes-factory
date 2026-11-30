@@ -117,6 +117,7 @@ class MCPServerResponse(BaseModel):
     transport: str
     endpoint: str
     credential_id: UUID | None
+    credential_configured: bool
     status: str
     connection_status: str
     protocol_version: str | None

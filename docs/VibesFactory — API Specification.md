@@ -1685,13 +1685,16 @@ when the outbound MCP request is created.
 
 # 58. MCP Servers
 
-Phase 8 additionally supports `GET`/`PATCH`/soft-`DELETE` for MCP server
+Phase 8 additionally supports `GET`/`PATCH`/permanent `DELETE` for MCP server
 management and `GET /v1/mcp-servers/{mcp_server_id}/tools` for the persisted
 discovery catalog. Mutating MCP server, test, discovery and import operations
 are owner-only because endpoint configuration can cause SSRF or credential
 exfiltration; members may view servers and attach already imported versions to
 agent drafts. MCP imports are immutable snapshots and rediscovery reports
-schema drift rather than changing published AgentVersions.
+schema drift rather than changing published AgentVersions. Deleting a server
+removes its server and discovery catalog, archives its imported Tools, and
+clears the optional server reference from immutable ToolVersions so historical
+AgentVersion bindings and traces remain valid.
 
 ## POST `/v1/workspaces/{workspace_id}/mcp-servers`
 
@@ -1734,9 +1737,13 @@ Response:
 {
     "id": "uuid",
     "name": "GitHub MCP",
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "credential_configured": true
 }
 ```
+
+`credential_configured` is true when the server uses a primary or custom-header
+Secret Store credential. The response never returns credential values.
 
 ---
 
