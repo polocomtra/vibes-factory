@@ -503,6 +503,7 @@ class StreamExecution:
                         data={
                             "run_id": str(run.id),
                             "delta": final_response.content[index : index + 512],
+                            "deferred": True,
                         },
                     )
 

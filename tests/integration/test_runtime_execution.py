@@ -62,6 +62,7 @@ from apps.api.app.runtime.contracts import (
     AgentVersionRuntimeConfig,
     ExecutionBudget,
     RuntimeSession,
+    RuntimeTool,
     TextInput,
 )
 from apps.api.app.runtime.errors import RuntimeExecutionError
@@ -302,6 +303,25 @@ async def test_stream_persists_run_and_emits_completion_events(
         "run.completed",
     ]
     assert run is not None and run.status == RunStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_tool_enabled_stream_marks_checked_output_for_progressive_reveal(
+    runtime_test_session: AsyncSession,
+) -> None:
+    request = await runtime_request(runtime_test_session)
+    version = request.agent_version.model_copy(
+        update={"tools": (RuntimeTool(name="lookup"),)}
+    )
+    request = request.model_copy(update={"agent_version": version})
+    runtime = AgentRuntime(runtime_test_session, FakeRegistry())  # type: ignore[arg-type]
+
+    events = [event async for event in runtime.stream(request)]
+    deltas = [event for event in events if event.event == "message.delta"]
+
+    assert deltas
+    assert all(event.data.get("deferred") is True for event in deltas)
+    assert "".join(str(event.data["delta"]) for event in deltas) == "OK"
 
 
 @pytest.mark.asyncio

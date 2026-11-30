@@ -3,12 +3,13 @@
 import { FormEvent, useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Bot, Boxes, GitBranch, LoaderCircle, Network } from "lucide-react";
+import { ArrowRight, Bot, Boxes, Eye, EyeOff, GitBranch, LoaderCircle, Network } from "lucide-react";
 
 import { useTheme } from "../../components/app-shell";
 import { apiFetch, readApiError } from "../../lib/api";
 import { hasSupabaseConfig, supabase } from "../../lib/supabase";
 import { FeatureHelpButton } from "../../components/feature-help";
+import { PrimaryTextInput } from "../../components/primary-text-field";
 
 const features = [
   { label: "Agents", icon: Bot },
@@ -21,6 +22,8 @@ export default function LoginPage() {
   useTheme();
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [forgotPassword, setForgotPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -73,6 +76,17 @@ export default function LoginPage() {
     router.replace("/");
   }
 
+  async function sendRecovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null); setMessage(null);
+    if (!supabase || !hasSupabaseConfig) { setError("Password recovery is unavailable because Supabase is not configured."); return; }
+    setSubmitting(true);
+    const { error: recoveryError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/auth/callback?type=recovery` });
+    if (recoveryError) setError(recoveryError.message);
+    else setMessage("If an account exists for this email, a password reset link is on its way.");
+    setSubmitting(false);
+  }
+
   return (
     <main className="login-page">
       <div className="login-orbit orbit-one" />
@@ -91,23 +105,23 @@ export default function LoginPage() {
           </div>
           <div className="login-card">
             <div className="login-card-heading"><span className="favicon-frame"><Image src="/assets/images/VibesFactory-favicon.png" alt="" width={32} height={32} /></span><span className="status-badge info"><span />Local environment</span></div>
-            <p className="eyebrow">{mode === "signin" ? "Welcome back" : "Create identity"}</p>
-            <h2>{mode === "signin" ? "Sign in to VibesFactory" : "Create your VibesFactory account"}</h2>
+            <p className="eyebrow">{forgotPassword ? "Account recovery" : mode === "signin" ? "Welcome back" : "Create identity"}</p>
+            <h2>{forgotPassword ? "Reset your password" : mode === "signin" ? "Sign in to VibesFactory" : "Create your VibesFactory account"}</h2>
             <p className="muted">Use your Supabase Auth identity to access your workspaces.</p>
-            <form className="login-form" onSubmit={submit}>
+            <form className="login-form" onSubmit={forgotPassword ? sendRecovery : submit}>
               <label htmlFor="email">Email</label>
-              <input id="email" name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-              <label htmlFor="password">Password</label>
-              <input id="password" name="password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required />
+              <PrimaryTextInput id="email" name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              {!forgotPassword ? <><label htmlFor="password">Password</label><div className="login-password-field"><PrimaryTextInput id="password" name="password" type={passwordVisible ? "text" : "password"} autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required /><button className="icon-button login-password-toggle" type="button" aria-label={passwordVisible ? "Hide password" : "Show password"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div></> : null}
               {error ? <p className="form-error" role="alert">{error}</p> : null}
               {message ? <p className="form-success" role="status">{message}</p> : null}
               <button className="button primary-button login-button" type="submit" disabled={submitting}>
                 {submitting ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
-                {mode === "signin" ? "Continue with Supabase Auth" : "Create account"}
+                {submitting ? "Please wait…" : forgotPassword ? "Send recovery link" : mode === "signin" ? "Continue with Supabase Auth" : "Create account"}
               </button>
             </form>
-            <button className="login-mode-toggle" type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setMessage(null); }}>
-              {mode === "signin" ? "Need an account? Create one" : "Already have an account? Sign in"}
+            {mode === "signin" && !forgotPassword ? <button className="login-mode-toggle" type="button" onClick={() => { setForgotPassword(true); setError(null); setMessage(null); }}>Forgot password?</button> : null}
+            <button className="login-mode-toggle" type="button" onClick={() => { setForgotPassword(false); setMode(mode === "signin" ? "signup" : "signin"); setError(null); setMessage(null); }}>
+              {forgotPassword ? "Back to sign in" : mode === "signin" ? "Need an account? Create one" : "Already have an account? Sign in"}
             </button>
             <p className="login-footnote">Your workspace, agent versions and traces stay under your control.</p>
           </div>

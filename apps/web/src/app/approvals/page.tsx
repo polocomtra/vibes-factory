@@ -64,6 +64,18 @@ function approvalStatusClass(status: Approval["status"]) {
   }
 }
 
+function affectedResource(item: Approval) {
+  const reference = item.kind === "TOOL_CALL"
+    ? item.tool_version_id
+    : item.workflow_node_run_id ?? item.workflow_run_id;
+  const kind = item.kind === "TOOL_CALL"
+    ? "Tool version"
+    : item.workflow_node_run_id
+      ? "Workflow step"
+      : "Workflow run";
+  return reference ? `${kind} · ${reference.slice(0, 8)}…` : item.run_id ? `Agent run · ${item.run_id.slice(0, 8)}…` : kind;
+}
+
 function ApprovalDialog({
   item,
   decision,
@@ -394,6 +406,10 @@ function ApprovalsContent() {
                 </div>
 
                 <dl className="approval-metadata">
+                  <div>
+                    <dt>Affected resource</dt>
+                    <dd>{affectedResource(selected)}</dd>
+                  </div>
                   <div>
                     <dt>Type</dt>
                     <dd>{selected.kind === "TOOL_CALL" ? "Tool call" : "Workflow"}</dd>

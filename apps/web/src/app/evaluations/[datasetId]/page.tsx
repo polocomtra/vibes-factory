@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, Check, CheckCircle2, CircleAlert, Clock3, FlaskConical, LoaderCircle, Plus, RefreshCw, Scale, X } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../../components/app-shell";
@@ -36,6 +36,9 @@ export default function EvaluationDatasetPage() {
   const params = useParams<{ datasetId: string }>();
   const datasetId = params.datasetId;
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedView = searchParams.get("view");
+  const activeView = requestedView === "results" || requestedView === "compare" ? requestedView : "cases";
   const addCaseTriggerRef = useRef<HTMLButtonElement>(null);
   const closeCaseModalRef = useRef<HTMLButtonElement>(null);
   const caseModalRef = useRef<HTMLElement>(null);
@@ -65,6 +68,7 @@ export default function EvaluationDatasetPage() {
   const [loading, setLoading] = useState(true);
   const [savingCase, setSavingCase] = useState(false);
   const [addCaseOpen, setAddCaseOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [caseError, setCaseError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,6 +143,8 @@ export default function EvaluationDatasetPage() {
     void fetchEvaluationResults(selectedRunId).then((items) => { if (!cancelled) setResults(items); }).catch((reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load results."); });
     return () => { cancelled = true; };
   }, [selectedRunId, runs]);
+
+  useEffect(() => setCompareOpen(activeView === "compare"), [activeView]);
 
   useEffect(() => {
     if (!addCaseOpen) return;
@@ -345,11 +351,18 @@ export default function EvaluationDatasetPage() {
     {error ? <div className="form-error agent-alert" role="alert" aria-live="polite"><CircleAlert size={16} aria-hidden="true" />{error}<button type="button" className="icon-button" aria-label="Dismiss error" onClick={() => setError(null)}><X size={15} aria-hidden="true" /></button></div> : null}
     {message ? <div className="evaluation-message" role="status" aria-live="polite"><Check size={15} aria-hidden="true" />{message}</div> : null}
     {loading ? <section className="panel agent-state"><LoaderCircle className="spin" size={18} aria-hidden="true" />Loading evaluation dataset…</section> : <>
+      <div className="evaluation-view-tabs" role="tablist" aria-label="Evaluation dataset views">
+        {(["cases", "results", "compare"] as const).map((view) => <button key={view} id={`evaluation-tab-${view}`} type="button" role="tab" aria-selected={activeView === view} aria-controls={`evaluation-panel-${view}`} tabIndex={activeView === view ? 0 : -1} className={activeView === view ? "selected" : ""} onClick={() => router.push(`/evaluations/${datasetId}?view=${view}`, { scroll: false })}>{view === "cases" ? "Cases" : view === "results" ? "Results" : "Compare"}</button>)}
+      </div>
       <div className="evaluation-workbench">
+        {activeView === "cases" ? <div id="evaluation-panel-cases" role="tabpanel" aria-labelledby="evaluation-tab-cases">
         <section className="panel evaluation-cases-panel"><div className="panel-heading"><div><span className="panel-kicker">{cases.length} test cases</span><h2>Cases</h2></div><div className="evaluation-cases-actions"><button ref={addCaseTriggerRef} type="button" className="button secondary-button evaluation-add-case-button" onClick={openAddCase}><Plus size={15} aria-hidden="true" />Add test case</button><button type="button" className="icon-button" aria-label="Refresh cases" onClick={() => void loadDataset()}><RefreshCw size={15} aria-hidden="true" /></button></div></div>
           {cases.length === 0 ? <div className="evaluation-empty compact evaluation-cases-empty"><FlaskConical size={22} aria-hidden="true" /><strong>No test cases yet</strong><span>Add a representative question to start checking your agent.</span></div> : <div className="evaluation-table-scroll evaluation-cases-scroll"><table className="evaluation-table"><thead><tr><th>Case</th><th>Input</th><th>Expected behavior</th></tr></thead><tbody>{cases.map((item) => <tr key={item.id}><td className="evaluation-case-position">{String(item.position).padStart(2, "0")}</td><td>{item.input.text}</td><td>{[item.expected_output?.text, item.expected_tool ? `tool: ${item.expected_tool}` : null, item.rubric ? "rubric" : null].filter(Boolean).join(" · ") || <span className="text-muted">No expected value</span>}</td></tr>)}</tbody></table></div>}
         </section>
-        <section className="panel evaluation-launch-panel"><div className="panel-heading"><div><span className="panel-kicker">Run against a snapshot</span><h2>Evaluate a version</h2></div><FlaskConical size={19} aria-hidden="true" /></div>
+        </div> : null}
+        <Dialog open={setupOpen} onClose={() => setSetupOpen(false)} closeOnBackdrop className="vf-drawer evaluation-setup-drawer-host" labelledBy="evaluation-setup-title" describedBy="evaluation-setup-description">
+        <section className="panel evaluation-launch-panel evaluation-setup-drawer" aria-labelledby="evaluation-setup-title">
+          <div className="panel-heading"><div><span className="panel-kicker">Run against a snapshot</span><h2 id="evaluation-setup-title">Evaluate a version</h2><p id="evaluation-setup-description" className="panel-copy">Choose a published version and evaluator settings for this dataset.</p></div><button className="icon-button" type="button" aria-label="Close evaluation setup" onClick={() => setSetupOpen(false)}><X size={16} aria-hidden="true" /></button></div>
           <div className="evaluation-form evaluation-run-form">
             <label className="evaluation-field">Agent<PrimarySelect value={selectedAgent} options={agentOptions} placeholder="Select an agent" ariaLabel="Agent" onChange={setSelectedAgent} searchable searchPlaceholder="Search agents…" emptyMessage="No matching agents in this workspace." /></label>
             <label className="evaluation-field">Published version<PrimarySelect value={selectedVersion} options={versionsOptions} placeholder="Select a version" ariaLabel="Published agent version" onChange={setSelectedVersion} emptyMessage="Publish an agent version first." /></label>
@@ -360,13 +373,14 @@ export default function EvaluationDatasetPage() {
             <button className="button primary-button" type="button" onClick={() => void handleRun()} disabled={running || !cases.length || !selectedVersion || !selectedEvaluators.length || (selectedEvaluators.some((type) => type === "LLM_JUDGE" || type === "GROUNDEDNESS") && !judgeModel)}>{running ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <FlaskConical size={15} aria-hidden="true" />}{running ? "Queueing…" : "Start evaluation"}</button>
           </div>
         </section>
-      </div>
+        </Dialog>
 
-      <section className="panel evaluation-results-panel">
+      {activeView !== "cases" ? <section id={`evaluation-panel-${activeView}`} role="tabpanel" aria-labelledby={`evaluation-tab-${activeView}`} className="panel evaluation-results-panel">
         <div className="panel-heading">
           <div><span className="panel-kicker">Batch history</span><h2>Results</h2><p className="panel-copy">Every case links to its normal runtime run and trace.</p></div>
           <div className="evaluation-results-actions">
             {runs.length ? <label className="evaluation-field evaluation-run-picker">Selected run<PrimarySelect value={selectedRunId} options={runOptions} placeholder="Choose a run" ariaLabel="Selected evaluation run" onChange={setSelectedRunId} /></label> : null}
+            <button type="button" className="button primary-button" onClick={() => setSetupOpen(true)}><FlaskConical size={15} aria-hidden="true" />Run evaluation</button>
             {completedRuns.length > 1 ? <button className="button secondary-button evaluation-compare-trigger" type="button" aria-expanded={compareOpen} aria-controls={compareOpen ? "evaluation-compare-inline" : undefined} onClick={toggleCompare}><Scale size={15} aria-hidden="true" />{compareOpen ? "Hide comparison" : "Compare runs"}</button> : null}
           </div>
         </div>
@@ -384,7 +398,8 @@ export default function EvaluationDatasetPage() {
           {selectedRun ? <div className="evaluation-run-summary"><span className={`status-badge ${selectedRun.status === "COMPLETED" ? "success" : selectedRun.status === "FAILED" ? "error" : "info"}`}><span aria-hidden="true" />{selectedRun.status}</span><Metric label="Pass rate" value={percent(selectedRun.aggregate_metrics.pass_rate)} /><Metric label="Run success" value={percent(selectedRun.aggregate_metrics.run_success_rate)} /><Metric label="Quality" value={percent(selectedRun.aggregate_metrics.quality_score)} /><Metric label="Average latency" value={duration(selectedRun.aggregate_metrics.average_latency_ms)} /><Metric label="Tokens" value={integer(selectedRun.aggregate_metrics.total_tokens)} /><Metric label="Estimated cost" value={money(selectedRun.aggregate_metrics.estimated_cost)} /><Metric label="Judge tokens" value={integer((judgeUsage?.input_tokens ?? 0) + (judgeUsage?.output_tokens ?? 0))} /><Metric label="Unscored cases" value={integer(selectedRun.aggregate_metrics.unscored_case_count)} />{selectedRun.error ? <span className="evaluation-run-error">{selectedRun.error.message}</span> : null}</div> : null}
           {results.length ? <div className="evaluation-table-scroll"><table className="evaluation-table"><thead><tr><th>Case</th><th>Evaluator</th><th>Score</th><th>Result</th><th>Details</th><th>Runtime run</th></tr></thead><tbody>{results.map((result) => <tr key={result.id}><td>{result.case.position}. {result.case.input.text}</td><td><span className="evaluation-code">{result.evaluator}</span></td><td>{result.score === null ? "—" : `${Math.round(result.score * 100)}%`}</td><td>{result.passed === null ? <span className="status-badge muted"><span aria-hidden="true" />Unscored</span> : <span className={`status-badge ${result.passed ? "success" : "error"}`}><span aria-hidden="true" />{result.passed ? "Pass" : "Fail"}</span>}</td><td>{String(result.details.reason ?? result.details.errors?.toString() ?? result.details.latency_ms ?? "—")}</td><td>{result.trace_id ? <a className="text-button" href={`/traces/${result.trace_id}`}>{result.run_id?.slice(0, 8) ?? "Trace"} ↗</a> : "—"}</td></tr>)}</tbody></table></div> : selectedRun?.status === "RUNNING" || selectedRun?.status === "QUEUED" ? <div className="agent-state"><LoaderCircle className="spin" size={17} aria-hidden="true" />Cases are running. Results update as they finish.</div> : null}
         </>}
-      </section>
+      </section> : null}
+      </div>
 
       <Dialog open={addCaseOpen} onClose={() => setAddCaseOpen(false)} dismissDisabled={savingCase} closeOnBackdrop className="legacy-modal-host evaluation-modal-backdrop evaluation-case-modal-backdrop" labelledBy="evaluation-case-title" describedBy="evaluation-case-description">
         <section ref={caseModalRef} className="modal-dialog evaluation-create-modal evaluation-case-modal" aria-busy={savingCase}>

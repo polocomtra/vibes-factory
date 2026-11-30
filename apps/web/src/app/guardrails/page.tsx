@@ -18,10 +18,12 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { AppShell, useSelectedWorkspace, useWorkspaceLoadStatus } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
 import { PageHeader } from "../../components/primary-ui";
+import { fetchAgents } from "../../lib/agents";
 import {
     createGuardrailPolicy,
     createGuardrailVersion,
     fetchGuardrails,
+    fetchDraftGuardrails,
     type GuardrailHook,
     type GuardrailPolicy,
     type GuardrailRule,
@@ -108,7 +110,7 @@ function PolicyCard({ policy }: { policy: GuardrailPolicy }) {
     );
 }
 
-function BaselineCard() {
+function BaselineCard({ version }: { version: number | null }) {
     return (
         <article className="guardrail-policy-card guardrail-baseline-policy-card">
             <div className="guardrail-policy-card-topline">
@@ -117,7 +119,7 @@ function BaselineCard() {
             </div>
             <div className="guardrail-policy-card-heading">
                 <div><h3>Platform default</h3><p>Balanced protection, managed by VibesFactory.</p></div>
-                <span className="guardrail-version-badge">v2</span>
+                <span className="guardrail-version-badge">{version === null ? "Version unavailable" : `v${version}`}</span>
             </div>
             <div className="guardrail-baseline-rules">
                 {baselineRules.map(([title, description]) => (
@@ -203,6 +205,7 @@ export default function GuardrailsPage() {
     const workspace = useSelectedWorkspace();
     const workspaceStatus = useWorkspaceLoadStatus();
     const [policies, setPolicies] = useState<GuardrailPolicy[]>([]);
+    const [baselineVersion, setBaselineVersion] = useState<number | null>(null);
     const [loading, setLoading] = useState(true);
     const [dialogOpen, setDialogOpen] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -212,7 +215,17 @@ export default function GuardrailsPage() {
         if (!workspace) { if (workspaceStatus !== "loading") setLoading(false); return; }
         let cancelled = false;
         setLoading(true);
-        void fetchGuardrails(workspace.id).then((items) => { if (!cancelled) setPolicies(items); }).catch((reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load guardrails."); }).finally(() => { if (!cancelled) setLoading(false); });
+        void Promise.all([fetchGuardrails(workspace.id), fetchAgents(workspace.id)]).then(async ([items, agents]) => {
+            if (cancelled) return;
+            setPolicies(items);
+            if (!agents[0]) { setBaselineVersion(null); return; }
+            try {
+                const configuration = await fetchDraftGuardrails(agents[0].id);
+                if (!cancelled) setBaselineVersion(configuration.baseline_version);
+            } catch {
+                if (!cancelled) setBaselineVersion(null);
+            }
+        }).catch((reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load guardrails."); }).finally(() => { if (!cancelled) setLoading(false); });
         return () => { cancelled = true; };
     }, [workspace, workspaceStatus]);
 
@@ -225,7 +238,7 @@ export default function GuardrailsPage() {
     return (
         <AppShell>
             <div className="guardrails-page">
-                <PageHeader className="guardrails-page-header" title="Guardrails" description="Protect agent runs by checking input, model output, and tool activity." actions={<div className="guardrails-header-actions"><span className="status-badge success"><span />Platform baseline v2</span><button className="button primary-button" type="button" onClick={() => { setError(null); setDialogOpen(true); }} disabled={!workspace}><Plus size={15} aria-hidden="true" />Create policy</button></div>} />
+                <PageHeader className="guardrails-page-header" title="Guardrails" description="Protect agent runs by checking input, model output, and tool activity." actions={<div className="guardrails-header-actions">{baselineVersion === null ? <span className="status-badge muted"><span />Platform baseline · version unavailable</span> : <span className="status-badge success"><span />Platform baseline v{baselineVersion}</span>}<button className="button primary-button" type="button" onClick={() => { setError(null); setDialogOpen(true); }} disabled={!workspace}><Plus size={15} aria-hidden="true" />Create policy</button></div>} />
                 {error ? <div className="form-error agent-alert" role="alert" tabIndex={-1}><AlertCircle size={15} aria-hidden="true" />{error}</div> : null}
                 {message ? <div className="form-success agent-alert" role="status"><Check size={15} aria-hidden="true" />{message}</div> : null}
                 {workspaceStatus === "error" ? <section className="form-error agent-alert" role="alert">Workspace information could not be loaded. Use the retry control in the application header.</section> : null}
@@ -253,7 +266,7 @@ export default function GuardrailsPage() {
                             ))}
                         </ol>
                     </details>
-                    <section className="panel guardrails-catalog-section" aria-labelledby="guardrails-catalog-title"><div className="panel-heading"><div><p className="panel-kicker">Workspace catalog</p><h2 id="guardrails-catalog-title">Policy library</h2></div><span className="code-hint">{workspace.name} · {policies.length + 1} policies</span></div>{loading ? <div className="guardrails-loading"><LoaderCircle className="spin" size={17} aria-hidden="true" />Loading policy library…</div> : <div className="guardrail-policy-grid"><BaselineCard />{policies.map((policy) => <PolicyCard key={policy.id} policy={policy} />)}</div>}</section>
+                    <section className="panel guardrails-catalog-section" aria-labelledby="guardrails-catalog-title"><div className="panel-heading"><div><p className="panel-kicker">Workspace catalog</p><h2 id="guardrails-catalog-title">Policy library</h2></div><span className="code-hint">{workspace.name} · {policies.length + 1} policies</span></div>{loading ? <div className="guardrails-loading"><LoaderCircle className="spin" size={17} aria-hidden="true" />Loading policy library…</div> : <div className="guardrail-policy-grid"><BaselineCard version={baselineVersion} />{policies.map((policy) => <PolicyCard key={policy.id} policy={policy} />)}</div>}</section>
                 </> : null}
             </div>
             <GuardrailPolicyDialog open={dialogOpen} workspace={workspace} onClose={() => setDialogOpen(false)} onCreated={(policy) => void handleCreated(policy)} />

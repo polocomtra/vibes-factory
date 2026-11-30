@@ -115,6 +115,18 @@ function costLabel(value: string | number | null | undefined) {
     return `${new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(amount)} USD`;
 }
 
+function deferredTextChunks(text: string) {
+    return (text.match(/\S+\s*|\s+/gu) ?? [text]).flatMap((piece) => {
+        const characters = Array.from(piece);
+        if (characters.length <= 12) return [piece];
+        const chunks: string[] = [];
+        for (let index = 0; index < characters.length; index += 12) {
+            chunks.push(characters.slice(index, index + 12).join(""));
+        }
+        return chunks;
+    });
+}
+
 function StatusBadge({ status }: { status: string }) {
     const tone =
         status === "COMPLETED"
@@ -1451,6 +1463,7 @@ export default function PlaygroundPage() {
         "READY" | "RUNNING" | "CANCELLING" | "WAITING_APPROVAL" | "COMPLETED" | "FAILED" | "CANCELLED"
     >("READY");
     const [streamingText, setStreamingText] = useState("");
+    const [revealingDeferredResponse, setRevealingDeferredResponse] = useState(false);
     const [showJumpToLatest, setShowJumpToLatest] = useState(false);
     const [streamRunId, setStreamRunId] = useState<string | null>(null);
     const [toolActivity, setToolActivity] = useState<string | null>(null);
@@ -1593,6 +1606,24 @@ export default function PlaygroundPage() {
         },
         [flushDelta],
     );
+
+    const revealDeferredDelta = useCallback(async (delta: string, signal: AbortSignal) => {
+        const chunks = deferredTextChunks(delta);
+        const reduceMotion = window.matchMedia(
+            "(prefers-reduced-motion: reduce)",
+        ).matches;
+        if (reduceMotion) {
+            if (!signal.aborted) setStreamingText((current) => current + delta);
+            return;
+        }
+        for (const [index, chunk] of chunks.entries()) {
+            if (signal.aborted) return;
+            setStreamingText((current) => current + chunk);
+            if (index < chunks.length - 1) {
+                await new Promise<void>((resolve) => window.setTimeout(resolve, 30));
+            }
+        }
+    }, []);
 
     useEffect(
         () => () => {
@@ -1974,6 +2005,7 @@ export default function PlaygroundPage() {
             setStatus("READY");
             setApprovalRequestId(null);
             setStreamingText("");
+            setRevealingDeferredResponse(false);
             setStreamRunId(null);
             setChildActivities([]);
             router.replace(
@@ -2029,6 +2061,7 @@ export default function PlaygroundPage() {
         setRunPlan(null);
         setApprovalRequestId(null);
         setStreamingText("");
+        setRevealingDeferredResponse(false);
         setStreamRunId(null);
         setToolActivity(null);
         setChildActivities([]);
@@ -2114,7 +2147,12 @@ export default function PlaygroundPage() {
                     setStatus("WAITING_APPROVAL");
                     setToolActivity("Waiting for approval…");
                 } else if (event.event === "message.delta") {
-                    queueDelta(event.data.delta);
+                    if (event.data.deferred) {
+                        setRevealingDeferredResponse(true);
+                        await revealDeferredDelta(event.data.delta, controller.signal);
+                    } else {
+                        queueDelta(event.data.delta);
+                    }
                 } else if (event.event === "child_agent.started") {
                     const alias = event.data.tool?.trim() || "child agent";
                     const id = childActivityId(
@@ -2248,6 +2286,7 @@ export default function PlaygroundPage() {
                 optimisticMessage,
                 runId: activeRunId,
             });
+            setRevealingDeferredResponse(false);
             await refreshSessionTraces(sessionId);
             void fetchSessionPage(agentId, { sort: "last_activity" }).then((page) => setSessions(page.data)).catch(() => undefined);
             // Keep any partial assistant text visible when the provider fails after
@@ -2267,6 +2306,7 @@ export default function PlaygroundPage() {
                 return;
             }
             setStatus("FAILED");
+            setRevealingDeferredResponse(false);
             if (!activeRunId) setComposer(text);
             if (!activeRunId) setAmbiguousSubmission(true);
             // The live activity label is only meaningful while a run is active.
@@ -2599,7 +2639,9 @@ export default function PlaygroundPage() {
                                     >
                                         {busy || status === "RUNNING" || status === "CANCELLING"
                                             ? (toolActivity ??
-                                              (streamingText
+                                              (revealingDeferredResponse
+                                                  ? "Revealing verified response"
+                                                  : streamingText
                                                   ? "Generating response"
                                                   : "Starting run"))
                                             : status === "COMPLETED"

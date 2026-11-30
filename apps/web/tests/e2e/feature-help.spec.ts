@@ -3,13 +3,26 @@ import { expect, test } from "@playwright/test";
 
 test.describe("feature help dialog", () => {
   test.beforeEach(async ({ page }) => {
+    await page.route("http://localhost:8000/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/v1/me") return route.fulfill({ json: { email: "help@example.test" } });
+      if (url.pathname === "/v1/workspaces") return route.fulfill({ json: { data: [{ id: "workspace-help", name: "Help workspace", role: "OWNER" }] } });
+      return route.fulfill({ status: 503, json: { detail: "Feature help fixture: resource data unavailable" } });
+    });
     await page.goto("/login");
   });
 
-  test("orders Platform between Build and Operate with Settings in System at the bottom", async ({ page }) => {
+  test("orders Platform between Build and Operate with System links at the bottom", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator(".sidebar-nav")).toBeVisible();
-    const labels = await page.locator(".sidebar-nav .nav-item span").allTextContents();
+    const sidebar = page.locator(".sidebar:visible").first();
+    const navigation = sidebar.getByRole("navigation", { name: "Primary navigation" });
+    await expect(navigation).toBeVisible();
+    const groups = navigation.locator(".nav-group-toggle");
+    for (let index = 0; index < await groups.count(); index += 1) {
+      const group = groups.nth(index);
+      if (await group.getAttribute("aria-expanded") === "false") await group.click();
+    }
+    const labels = await navigation.locator(".nav-item span").allTextContents();
     expect(labels).toEqual([
       "Dashboard",
       "Agents",
@@ -25,11 +38,11 @@ test.describe("feature help dialog", () => {
       "Traces",
       "Monitoring",
       "Evaluations",
-      "Model",
-      "Settings",
     ]);
-    await expect(page.locator(".sidebar-nav .nav-group-label", { hasText: "System" })).toBeVisible();
-    await expect(page.locator(".sidebar-nav").getByRole("link", { name: "Settings" })).toHaveAccessibleName("Settings");
+    expect(await navigation.locator(".nav-group-toggle span").allTextContents()).toEqual(["Build", "Platform", "Operate", "Evaluate"]);
+    const footerLabels = await sidebar.locator(".sidebar-footer-links .nav-item span").allTextContents();
+    expect(footerLabels).toEqual(["Model connections", "Settings"]);
+    await expect(sidebar.locator(".sidebar-footer-links").getByRole("link", { name: "Settings" })).toHaveAccessibleName("Settings");
   });
 
   test("opens from the feature title, contains focus, and closes with Escape", async ({ page }) => {
@@ -38,7 +51,7 @@ test.describe("feature help dialog", () => {
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("heading", { name: "Sign in" })).not.toBeFocused();
+    await expect(dialog.getByRole("heading", { name: "Sign in" })).toBeFocused();
     const closeButton = dialog.getByRole("button", { name: "Close guide" });
     await expect(closeButton).toBeVisible();
     const colors = await closeButton.evaluate((button) => ({
@@ -85,16 +98,11 @@ test.describe("feature help dialog", () => {
     expect(results.violations.filter((violation) => violation.impact === "critical" || violation.impact === "serious")).toEqual([]);
   });
 
-  test("keeps the MCP eyebrow above its title and help button", async ({ page }) => {
+  test("shows the MCP page description and primary action", async ({ page }) => {
     await page.goto("/mcp-servers");
-    const eyebrow = page.locator(".mcp-page-header .panel-kicker");
+    const header = page.locator(".mcp-page-header");
     await expect(page.getByRole("heading", { name: "MCP Servers", exact: true })).toBeVisible();
-    expect(await eyebrow.evaluate((element) => getComputedStyle(element).display)).toBe("block");
-    const titleOffset = await page.locator(".mcp-page-header h1").evaluate((heading) => {
-      const kicker = document.querySelector(".mcp-page-header .panel-kicker");
-      return kicker ? heading.getBoundingClientRect().top - kicker.getBoundingClientRect().bottom : -1;
-    });
-    expect(titleOffset).toBeGreaterThanOrEqual(0);
-    await expect(page.getByRole("button", { name: "How MCP servers works" })).toBeVisible();
+    await expect(header).toContainText("Connect trusted Model Context Protocol servers");
+    await expect(header.getByRole("button", { name: "Add MCP server" })).toBeVisible();
   });
 });

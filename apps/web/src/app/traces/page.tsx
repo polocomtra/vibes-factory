@@ -257,6 +257,8 @@ function TracesPageContent() {
     const [agentSearch, setAgentSearch] = useState(search.get("agent") ?? "");
     const [status, setStatus] = useState(search.get("status") ?? "");
     const [timeRange, setTimeRange] = useState<TimeRange>((search.get("range") as TimeRange) || "all");
+    const [startedAfter, setStartedAfter] = useState(search.get("started_after") ?? "");
+    const [startedBefore, setStartedBefore] = useState(search.get("started_before") ?? "");
     const [workspaceId, setWorkspaceId] = useState(search.get("workspace_id") ?? "");
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(6);
@@ -283,11 +285,13 @@ function TracesPageContent() {
         if (agentSearch.trim()) params.set("agent", agentSearch.trim());
         if (status) params.set("status", status);
         if (timeRange !== "all") params.set("range", timeRange);
+        if (startedAfter) params.set("started_after", startedAfter);
+        if (startedBefore) params.set("started_before", startedBefore);
         if (workspaceId) params.set("workspace_id", workspaceId);
         if (layout !== "list") params.set("layout", layout);
         const query = params.toString();
         router.replace(query ? `/traces?${query}` : "/traces", { scroll: false });
-    }, [agentSearch, status, timeRange, workspaceId, layout, router]);
+    }, [agentSearch, status, timeRange, startedAfter, startedBefore, workspaceId, layout, router]);
 
     useEffect(() => {
         let cancelled = false;
@@ -301,7 +305,8 @@ function TracesPageContent() {
                     agent: agentSearch.trim() || undefined,
                     workspace_id: workspaceId || undefined,
                     status: status || undefined,
-                    started_after: rangeStart(timeRange),
+                    started_after: startedAfter || rangeStart(timeRange),
+                    started_before: startedBefore || undefined,
                 })
                     .then((page) => {
                         if (!cancelled) {
@@ -327,7 +332,7 @@ function TracesPageContent() {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [agentSearch, status, timeRange, workspaceId]);
+    }, [agentSearch, status, timeRange, startedAfter, startedBefore, workspaceId]);
 
     const totalPages = Math.max(1, Math.ceil(sessionItems.length / pageSize));
     const currentPage = Math.min(page, totalPages);
@@ -346,7 +351,8 @@ function TracesPageContent() {
                     agent: agentSearch.trim() || undefined,
                     workspace_id: workspaceId || undefined,
                     status: status || undefined,
-                    started_after: rangeStart(timeRange),
+                    started_after: startedAfter || rangeStart(timeRange),
+                    started_before: startedBefore || undefined,
                 },
                 nextCursor,
             );
@@ -379,6 +385,8 @@ function TracesPageContent() {
         setAgentSearch("");
         setStatus("");
         setTimeRange("all");
+        setStartedAfter("");
+        setStartedBefore("");
         setWorkspaceId("");
     }
 
@@ -387,6 +395,8 @@ function TracesPageContent() {
         if (agentSearch.trim()) params.set("agent", agentSearch.trim());
         if (status) params.set("status", status);
         if (timeRange !== "all") params.set("range", timeRange);
+        if (startedAfter) params.set("started_after", startedAfter);
+        if (startedBefore) params.set("started_before", startedBefore);
         if (workspaceId) params.set("workspace_id", workspaceId);
         if (layout !== "list") params.set("layout", layout);
         const query = params.toString();

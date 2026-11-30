@@ -10,7 +10,10 @@ export default function AuthCallbackPage() {
 
   useEffect(() => {
     if (!supabase || !hasSupabaseConfig) return;
-    void supabase.auth.getSession().then(() => router.replace("/"));
+    const destination = new URLSearchParams(window.location.search).get("type") === "recovery" ? "/auth/recovery" : "/";
+    void supabase.auth.getSession().then(({ data }) => {
+      router.replace(destination === "/auth/recovery" && data.session ? destination : destination === "/" ? "/" : "/login");
+    });
   }, [router]);
 
   return <main className="callback-page"><p>Completing authentication…</p></main>;

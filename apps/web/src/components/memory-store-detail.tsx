@@ -641,18 +641,13 @@ export function MemoryStoreDetailView({
                                                             )}
                                                         </span>
                                                     ) : null}
-                                                    {item.source_run_id ? (
-                                                        <code>
-                                                            run{" "}
-                                                            {item.source_run_id.slice(
-                                                                0,
-                                                                8,
-                                                            )}
-                                                            …
-                                                        </code>
-                                                    ) : (
-                                                        <span>Manual</span>
-                                                    )}
+                                                    {item.source_run_id || item.source_session_id ? (
+                                                        <>
+                                                            <span>Runtime</span>
+                                                            {item.source_run_id ? <code>Run {item.source_run_id.slice(0, 8)}…</code> : null}
+                                                            {item.source_session_id ? <code>Session {item.source_session_id.slice(0, 8)}…</code> : null}
+                                                        </>
+                                                    ) : <span>Manual</span>}
                                                 </div>
                                             </div>
                                             <div className="memory-row-actions">

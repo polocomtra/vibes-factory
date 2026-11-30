@@ -26,6 +26,7 @@ import {
     X,
     type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 
 import { AppShell } from "../../components/app-shell";
 import { Dialog } from "../../components/dialog";
@@ -631,21 +632,24 @@ export default function SettingsPage() {
                         and encrypted credentials.
                     </p>
                 </div>
-                {activeTab === "workspace" ? (
-                    <button
-                        ref={createWorkspaceButtonRef}
-                        className="button primary-button create-workspace-trigger"
-                        type="button"
-                        onClick={() => {
-                            setError(null);
-                            setMessage(null);
-                            setIsCreateModalOpen(true);
-                        }}
-                    >
-                        <Plus size={15} aria-hidden="true" />
-                        Create workspace
-                    </button>
-                ) : null}
+                <div className="settings-header-actions">
+                    <Link className="button secondary-button" href="/settings/model-connections">Model connections</Link>
+                    {activeTab === "workspace" ? (
+                        <button
+                            ref={createWorkspaceButtonRef}
+                            className="button primary-button create-workspace-trigger"
+                            type="button"
+                            onClick={() => {
+                                setError(null);
+                                setMessage(null);
+                                setIsCreateModalOpen(true);
+                            }}
+                        >
+                            <Plus size={15} aria-hidden="true" />
+                            Create workspace
+                        </button>
+                    ) : null}
+                </div>
             </div>
 
             {error ? (

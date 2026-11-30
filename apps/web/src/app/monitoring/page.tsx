@@ -2,12 +2,14 @@
 
 import { Activity, AlertTriangle, CircleDollarSign, Clock3, RefreshCw, Timer, Workflow } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 
 import { AppShell, useSelectedWorkspaceId } from "../../components/app-shell";
 import { PrimarySelect, type PrimarySelectOption } from "../../components/primary-select";
 import { PrimaryTextInput } from "../../components/primary-text-field";
 import { fetchVersions, type AgentVersionSummary } from "../../lib/agents";
 import { fetchMonitoringOptions, fetchMonitoringSeries, fetchMonitoringSummary, type MonitoringFilters, type MonitoringPoint, type MonitoringSeries, type MonitoringSummary } from "../../lib/monitoring";
+import { fetchTraces, type TraceListItem } from "../../lib/runtime";
 
 const metricDefinitions = [
   { key: "runs", title: "Runs", color: "var(--brand-primary)", format: (value: number | null) => integer(value) },
@@ -72,6 +74,8 @@ function MonitoringContent() {
   const [preset, setPreset] = useState("7d");
   const [summary, setSummary] = useState<MonitoringSummary | null>(null);
   const [series, setSeries] = useState<Record<string, MonitoringSeries>>({});
+  const [traces, setTraces] = useState<TraceListItem[]>([]);
+  const [traceFailure, setTraceFailure] = useState("");
   const [agents, setAgents] = useState<PrimarySelectOption[]>([]);
   const [versions, setVersions] = useState<PrimarySelectOption[]>([]);
   const [models, setModels] = useState<PrimarySelectOption[]>([]);
@@ -126,14 +130,30 @@ function MonitoringContent() {
     if (!workspaceId || !readyFromUrl) return;
     setLoading(true); setFailed("");
     try {
-      const [nextSummary, ...charts] = await Promise.all([
+      const traceStatus = applied.status === "COMPLETED" || applied.status === "FAILED"
+        ? applied.status
+        : ["RUNNING", "QUEUED", "WAITING_TOOL", "WAITING_APPROVAL"].includes(applied.status)
+          ? "RUNNING"
+          : undefined;
+      const results = await Promise.allSettled([
         fetchMonitoringSummary(workspaceId, applied, signal),
         ...metricDefinitions.map((metric) => fetchMonitoringSeries(workspaceId, metric.key, applied, signal)),
+        fetchTraces({ workspace_id: workspaceId, agent_id: applied.agent_id || undefined, status: traceStatus, started_after: applied.from, started_before: applied.to }, undefined, signal),
       ]);
       if (signal.aborted) return;
+      if (results[0].status === "rejected") throw results[0].reason;
+      const nextSummary = results[0].value;
       const nextSeries: Record<string, MonitoringSeries> = {};
-      metricDefinitions.forEach((metric, index) => { nextSeries[metric.key] = charts[index]; });
-      setSummary(nextSummary); setSeries(nextSeries); setUpdatedAt(new Date().toLocaleTimeString());
+      metricDefinitions.forEach((metric, index) => {
+        const result = results[index + 1];
+        if (result.status === "rejected") throw result.reason;
+        nextSeries[metric.key] = result.value as MonitoringSeries;
+      });
+      setSummary(nextSummary); setSeries(nextSeries); setUpdatedAt(new Date().toLocaleTimeString()); setFailed("");
+      const traceResult = results[metricDefinitions.length + 1];
+      if (traceResult.status === "fulfilled") {
+        if ("data" in traceResult.value) { setTraces(traceResult.value.data); setTraceFailure(""); }
+      } else setTraceFailure(traceResult.reason instanceof Error ? traceResult.reason.message : "Unable to load trace records.");
     } catch (error) {
       if (!signal.aborted) setFailed(error instanceof Error ? error.message : "Could not load monitoring data.");
     } finally { if (!signal.aborted) setLoading(false); }
@@ -196,6 +216,10 @@ function MonitoringContent() {
       <section className="monitoring-secondary-metrics" aria-label="Additional metrics"><div><span>Failure rate</span><strong>{percent(summary.runs.failure_rate)}</strong></div><div><span>Model latency</span><strong>{duration(summary.model_latency.average_ms)}</strong></div><div><span>Input tokens</span><strong>{integer(summary.usage.input_tokens)}{summary.data_quality.estimated_input_calls ? " est." : ""}</strong></div><div><span>Output tokens</span><strong>{integer(summary.usage.output_tokens)}{summary.data_quality.estimated_output_calls ? " est." : ""}</strong></div><div><span>Tool failures</span><strong>{integer(summary.tool_failures.count)} · {percent(summary.tool_failures.rate)}</strong></div></section>
       {!summary.data_quality.cost_complete ? <div className="monitoring-alert stale" role="status"><AlertTriangle size={16} aria-hidden="true"/><span>Cost coverage is partial. {integer(summary.data_quality.legacy_runs)} historical runs and {integer(summary.data_quality.missing_pricing_or_usage_calls)} model calls have incomplete accounting. Costs shown are estimates, not provider billing.</span></div> : <p className="monitoring-cost-note">Estimated cost uses the pricing registered for each model call. It is not provider billing.</p>}
       <section className="monitoring-chart-grid" aria-label="Usage over time">{metricDefinitions.map((metric) => <TimeSeriesChart key={metric.key} title={metric.title} color={metric.color} format={metric.format} series={series[metric.key]} />)}</section>
+      <section className="panel monitoring-trace-drilldown" aria-labelledby="monitoring-trace-title">
+        <div className="monitoring-chart-heading"><div><span className="panel-kicker">Filtered execution records</span><h2 id="monitoring-trace-title">Root traces</h2><p className="panel-copy">Trace counts represent top-level execution traces; monitoring run metrics count agent runs.</p></div><Link className="button secondary-button" href={`/traces?workspace_id=${encodeURIComponent(workspaceId ?? "")}${filters.agent_id ? `&agent=${encodeURIComponent(agents.find((agent) => agent.value === filters.agent_id)?.label ?? "")}` : ""}&started_after=${encodeURIComponent(applied.from)}&started_before=${encodeURIComponent(applied.to)}${filters.status === "FAILED" ? "&status=FAILED" : filters.status === "COMPLETED" ? "&status=COMPLETED" : ["RUNNING", "QUEUED", "WAITING_TOOL", "WAITING_APPROVAL"].includes(filters.status) ? "&status=RUNNING" : ""}`}>Open filtered traces</Link></div>
+        {traceFailure ? <div className="monitoring-alert stale" role="status">Trace records could not be loaded: {traceFailure}</div> : traces.length ? <div className="table-scroll"><table><thead><tr><th scope="col">Agent</th><th scope="col">Input</th><th scope="col">Status</th><th scope="col">Started</th><th scope="col"><span className="sr-only">Open</span></th></tr></thead><tbody>{traces.slice(0, 12).map((trace) => <tr key={trace.id}><td>{trace.agent_name ?? "Agent"}</td><td className="monitoring-trace-input">{trace.input_text || "No prompt preview"}</td><td>{trace.status}</td><td>{new Date(trace.started_at).toLocaleString()}</td><td><Link className="text-button" href={`/traces/${trace.id}`}>{trace.status === "FAILED" ? "Review failure" : "Inspect trace"}</Link></td></tr>)}</tbody></table></div> : <p className="monitoring-chart-empty">No root traces match the selected filters.</p>}
+      </section>
     </> : null}
     {summary && summary.runs.total === 0 ? <div className="monitoring-empty" role="status"><Activity size={20} aria-hidden="true"/><div><strong>No runs in this period</strong><span>Adjust the time range or clear filters to view activity.</span></div></div> : null}
   </div>;

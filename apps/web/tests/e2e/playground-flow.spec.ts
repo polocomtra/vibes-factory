@@ -5,6 +5,7 @@ const workspaceId = "workspace-playwright";
 const sessionId = "session-alpha";
 const versionId = "version-alpha";
 const timestamp = "2026-11-29T12:00:00Z";
+const responseText = "Here is the completed summary. It explains the report's main findings, the evidence behind them, the limitations to keep in mind, and practical next steps for the team.";
 const empty = { data: [], pagination: { next_cursor: null, has_more: false } };
 
 const agent = {
@@ -103,14 +104,14 @@ async function setup(page: Page, handler?: (route: Route, path: string, url: URL
       const traceId = `trace-${runIndex}`;
       const payload = route.request().postDataJSON() as { input: { text: string } };
       const userMessage = { id: `user-${runIndex}`, session_id: "session-new", run_id: runId, role: "USER", sequence_no: runIndex * 2 - 1, content: { type: "text", text: payload.input.text }, token_count: null, created_at: timestamp };
-      const assistantMessage = { id: `assistant-${runIndex}`, session_id: "session-new", run_id: runId, role: "ASSISTANT", sequence_no: runIndex * 2, content: { type: "text", text: "Here is the completed summary." }, token_count: 7, created_at: timestamp };
+      const assistantMessage = { id: `assistant-${runIndex}`, session_id: "session-new", run_id: runId, role: "ASSISTANT", sequence_no: runIndex * 2, content: { type: "text", text: responseText }, token_count: 31, created_at: timestamp };
       messages.set("session-new", [...(messages.get("session-new") ?? []), userMessage, assistantMessage]);
       if (submissionGate) await submissionGate;
       return route.fulfill({
         contentType: "text/event-stream",
         body: [
           `event: run.started\ndata: ${JSON.stringify({ run_id: runId, trace_id: traceId, agent_version_id: versionId })}`,
-          `event: message.delta\ndata: ${JSON.stringify({ run_id: runId, delta: "Here is the completed summary." })}`,
+          `event: message.delta\ndata: ${JSON.stringify({ run_id: runId, delta: responseText, deferred: true })}`,
           `event: run.completed\ndata: ${JSON.stringify({ run_id: runId })}`,
           "",
         ].join("\n\n"),
@@ -120,7 +121,7 @@ async function setup(page: Page, handler?: (route: Route, path: string, url: URL
     if (runMatch) {
       const id = runMatch[1];
       const index = Number(id.split("-")[1] ?? "1");
-      return route.fulfill({ json: { id, agent_id: agentId, agent_version_id: versionId, session_id: "session-new", parent_run_id: null, root_run_id: id, trace_id: `trace-${index}`, status: "COMPLETED", input: { type: "text", text: "Summarize the report" }, output: { type: "text", text: "Here is the completed summary." }, usage: { total_tokens: 7 }, estimated_cost: "0.000004", error: null, started_at: timestamp, completed_at: timestamp, created_at: timestamp, execution_mode: "sync", result_status: "COMPLETE" } });
+      return route.fulfill({ json: { id, agent_id: agentId, agent_version_id: versionId, session_id: "session-new", parent_run_id: null, root_run_id: id, trace_id: `trace-${index}`, status: "COMPLETED", input: { type: "text", text: "Summarize the report" }, output: { type: "text", text: responseText }, usage: { total_tokens: 31 }, estimated_cost: "0.000004", error: null, started_at: timestamp, completed_at: timestamp, created_at: timestamp, execution_mode: "sync", result_status: "COMPLETE" } });
     }
     if (path.endsWith("/trace")) return route.fulfill({ json: { trace: { id: "trace-1", status: "COMPLETED", started_at: timestamp, completed_at: timestamp }, root_span: null } });
     return route.fulfill({ status: 503, json: { error: { code: "TEST_FIXTURE_MISSING", message: `No fixture for ${path}` } } });
@@ -163,6 +164,18 @@ test("launcher searches persisted sessions and adapts to phone width", async ({ 
 test("creates a session, retains its prompt until acknowledgment, and resumes run details", async ({ page }) => {
   const fixture = await setup(page);
   fixture.gateSubmission();
+  await page.addInitScript(() => {
+    const target = window as Window & { __streamingRevealSamples?: string[] };
+    target.__streamingRevealSamples = [];
+    const sample = () => {
+      const response = document.querySelector('[aria-label="Streaming assistant response"]');
+      const text = response?.textContent ?? "";
+      const samples = target.__streamingRevealSamples;
+      if (text && samples?.[samples.length - 1] !== text) samples?.push(text);
+      window.requestAnimationFrame(sample);
+    };
+    window.requestAnimationFrame(sample);
+  });
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto("/playground");
   await page.getByRole("button", { name: "New session" }).first().click();
@@ -177,32 +190,35 @@ test("creates a session, retains its prompt until acknowledgment, and resumes ru
   expect(await page.evaluate(() => Object.values(sessionStorage).some((value) => value === "Summarize the report"))).toBe(true);
 
   fixture.releaseSubmission();
-  await expect(page.getByText("Here is the completed summary.", { exact: true })).toBeVisible();
+  await expect(page.getByText(responseText, { exact: true })).toBeVisible();
+  const revealSamples = await page.evaluate(() => (window as Window & { __streamingRevealSamples?: string[] }).__streamingRevealSamples ?? []);
+  expect(new Set(revealSamples).size).toBeGreaterThan(5);
+  expect(revealSamples.some((sample) => sample.includes("Here") && !sample.includes(responseText))).toBe(true);
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("");
   expect(await page.evaluate(() => Object.values(sessionStorage).includes("Summarize the report"))).toBe(false);
 
-  await page.getByRole("button", { name: "Run details" }).click();
+  await page.getByRole("button", { name: "Run details", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "Run details" });
   await expect(drawer).toBeVisible();
   await expect(drawer).toContainText("<$0.01 USD");
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Run details" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Run details", exact: true })).toBeFocused();
 
   await page.reload();
-  await expect(page.getByText("Here is the completed summary.", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Run details" }).click();
+  await expect(page.getByText(responseText, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Run details", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Run details" })).toContainText("<$0.01 USD");
   const geometry = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth }));
   expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width);
 
   await page.route("http://localhost:8000/v1/runs/run-1", (route) => route.fulfill({ json: {
     id: "run-1", agent_id: agentId, agent_version_id: versionId, session_id: "session-new", parent_run_id: null, root_run_id: "run-1", trace_id: "trace-1", status: "FAILED",
-    input: { type: "text", text: "Summarize the report" }, output: { type: "text", text: "Here is the completed summary." }, usage: { total_tokens: 7 }, estimated_cost: "0.000004",
+    input: { type: "text", text: "Summarize the report" }, output: { type: "text", text: responseText }, usage: { total_tokens: 31 }, estimated_cost: "0.000004",
     error: { code: "PROVIDER_RATE_LIMITED", message: "Provider temporarily rate limited the request.", retryable: true }, started_at: timestamp, completed_at: timestamp, created_at: timestamp, execution_mode: "sync", result_status: "PARTIAL",
   } }));
   await page.reload();
-  await expect(page.getByRole("alert")).toContainText("Provider temporarily rate limited the request.");
+  await expect(page.locator(".playground-failure-card")).toContainText("Provider temporarily rate limited the request.");
   await expect(page.getByText("Partial response").first()).toBeVisible();
   await page.getByText("Technical diagnostics").click();
   await expect(page.getByText("PROVIDER_RATE_LIMITED")).toBeVisible();

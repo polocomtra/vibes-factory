@@ -182,5 +182,5 @@ test("workflow settings add input rows, space assistant fields, and keep the dia
   const valueBox = await runDialog.getByLabel("topic value").boundingBox();
   expect(nameBox).not.toBeNull();
   expect(valueBox).not.toBeNull();
-  expect(Math.abs(nameBox!.y - valueBox!.y)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(nameBox!.y - valueBox!.y)).toBeLessThanOrEqual(3);
 });

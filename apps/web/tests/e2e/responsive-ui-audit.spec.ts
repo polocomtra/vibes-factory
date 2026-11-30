@@ -25,6 +25,7 @@ const routes = [
   "/settings/model-connections",
   "/settings/model-connections/visual-audit",
   "/tools",
+  "/tools/visual-audit",
   "/traces",
   "/traces/visual-audit",
   "/workflow-runs/visual-audit",
@@ -35,6 +36,7 @@ const routes = [
 ];
 
 const viewports = [
+  { width: 844, height: 390 },
   { width: 375, height: 812 },
   { width: 390, height: 844 },
   { width: 768, height: 900 },

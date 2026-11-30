@@ -100,7 +100,7 @@ export type RunStartedEvent = {
 };
 export type MessageDeltaEvent = {
   event: "message.delta";
-  data: { run_id: string; delta: string };
+  data: { run_id: string; delta: string; deferred?: boolean };
 };
 export type MessageCompletedEvent = {
   event: "message.completed";
@@ -250,6 +250,7 @@ type Collection<T> = { data: T[]; pagination: { next_cursor: string | null; has_
 
 export type TraceFilters = {
   agent?: string;
+  agent_id?: string;
   session_id?: string;
   workspace_id?: string;
   status?: string;
@@ -464,9 +465,10 @@ export async function fetchRunTrace(runId: string): Promise<RunTrace> {
   return await response.json() as RunTrace;
 }
 
-export async function fetchTraces(filters: TraceFilters = {}, cursor?: string): Promise<Collection<TraceListItem>> {
+export async function fetchTraces(filters: TraceFilters = {}, cursor?: string, signal?: AbortSignal): Promise<Collection<TraceListItem>> {
   const params = new URLSearchParams();
   if (filters.agent) params.set("agent", filters.agent);
+  if (filters.agent_id) params.set("agent_id", filters.agent_id);
   if (filters.session_id) params.set("session_id", filters.session_id);
   if (filters.workspace_id) params.set("workspace_id", filters.workspace_id);
   if (filters.status) params.set("status", filters.status);
@@ -474,7 +476,7 @@ export async function fetchTraces(filters: TraceFilters = {}, cursor?: string): 
   if (filters.started_before) params.set("started_before", filters.started_before);
   params.set("limit", "100");
   if (cursor) params.set("cursor", cursor);
-  const response = await apiFetch(`/v1/traces?${params.toString()}`);
+  const response = await apiFetch(`/v1/traces?${params.toString()}`, { signal });
   await assertOk(response);
   return await response.json() as Collection<TraceListItem>;
 }
